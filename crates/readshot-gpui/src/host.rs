@@ -296,10 +296,32 @@ impl<S: 'static, M: Send + 'static> Shell<S, M> {
                 }
             }
             HostRequest::Close(id) => {
+                // GPUI takes its time to close one, and a screenshot may be
+                // next.
+                if let Some(w) = self.native(id, cx) {
+                    native::set_visible(&w, false);
+                }
                 self.update_window(id, cx, |w, _| w.remove_window());
             }
             HostRequest::Drag(id) => {
+                #[cfg(not(target_os = "windows"))]
                 self.update_window(id, cx, |w, _| w.start_window_move());
+                #[cfg(target_os = "windows")]
+                {
+                    if let Some(w) = self.native(id, cx) {
+                        native::drag(&w);
+                    }
+                    // Windows keeps the button's release to itself.
+                    self.update_window(id, cx, |w, app| {
+                        let release = gpui::MouseUpEvent {
+                            button: gpui::MouseButton::Left,
+                            position: w.mouse_position(),
+                            modifiers: w.modifiers(),
+                            click_count: 1,
+                        };
+                        w.dispatch_event(gpui::PlatformInput::MouseUp(release), app);
+                    });
+                }
             }
             HostRequest::Focus(id) => {
                 cx.update(|app| app.activate(true));
@@ -509,9 +531,18 @@ impl<S: 'static, M: Send + 'static> Daemon<S, M> {
                 return;
             }
             convert::choose_sans(&app.text_system().all_font_names());
+            if cfg!(target_os = "linux") {
+                // Subpixel text shows coloured edges on any screen whose
+                // pixels are not laid out red, green, blue.
+                app.set_text_rendering_mode(gpui::TextRenderingMode::Grayscale);
+            }
             app.set_quit_mode(gpui::QuitMode::Explicit);
             app.set_activation_policy(gpui::ActivationPolicy::Accessory);
             app.set_cursor_hide_mode(gpui::CursorHideMode::Never);
+            if cfg!(target_os = "macos") {
+                // Else the first window may open behind the app in use.
+                app.activate(true);
+            }
             boot(self.start, self.logic, self.on_exit, handle, app);
         });
         // A blocking job may still run; the process ends without it.
@@ -571,8 +602,39 @@ fn boot<S: 'static, M: Send + 'static>(
         }
     })
     .detach();
+    if cfg!(target_os = "macos") {
+        let actions = shell.actions.clone();
+        app_menu(app, move || {
+            // Fails only when the app is already on its way out.
+            let _ = actions.unbounded_send(Action::Host(HostRequest::Exit));
+        });
+    }
     shell.run(first);
     shell.sync(app);
+}
+
+gpui::actions!(app_menu, [Hide, HideOthers, ShowAll, Quit]);
+
+/// The menu every macOS app has, for its shortcuts.
+fn app_menu(app: &mut App, quit: impl Fn() + 'static) {
+    app.on_action(|_: &Hide, app| app.hide());
+    app.on_action(|_: &HideOthers, app| app.hide_other_apps());
+    app.on_action(|_: &ShowAll, app| app.unhide_other_apps());
+    app.on_action(move |_: &Quit, _| quit());
+    app.bind_keys([
+        gpui::KeyBinding::new("cmd-h", Hide, None),
+        gpui::KeyBinding::new("alt-cmd-h", HideOthers, None),
+        gpui::KeyBinding::new("cmd-q", Quit, None),
+    ]);
+    let mut menu = gpui::Menu::new("Readshot");
+    menu.items = vec![
+        gpui::MenuItem::action("Hide Readshot", Hide),
+        gpui::MenuItem::action("Hide Others", HideOthers),
+        gpui::MenuItem::action("Show All", ShowAll),
+        gpui::MenuItem::separator(),
+        gpui::MenuItem::action("Quit Readshot", Quit),
+    ];
+    app.set_menus([menu]);
 }
 
 /// Ends the app.

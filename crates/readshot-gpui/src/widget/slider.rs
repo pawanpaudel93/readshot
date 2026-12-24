@@ -176,12 +176,14 @@ impl<T: Number, M: Clone + 'static> Widget<M> for Slider<T, M> {
         let nudge = {
             let (range, step, on_change) = (self.range.clone(), self.step, self.on_change.clone());
             let (sender, ui, hitbox) = (cx.sender.clone(), Rc::clone(cx.ui), hitbox.clone());
+            // Several steps may come before the next frame.
+            let latest = std::cell::Cell::new(current);
             Rc::new(
                 move |up: bool, window: &gpui::Window, app: &mut gpui::App| {
                     let over = ui.over(&hitbox, window);
                     if over {
-                        let value = nudged(&range, step, current, up);
-                        if value != current {
+                        let value = nudged(&range, step, latest.get(), up);
+                        if latest.replace(value) != value {
                             sender.send(on_change(value), app);
                         }
                     }

@@ -100,6 +100,7 @@ pub(super) fn on_canvas(state: &mut App, msg: readshot_ui::CanvasMessage) -> Tas
                 content: String::new(),
                 edit_index: None,
             });
+            return focus_text_draft();
         }
         readshot_ui::CanvasMessage::CommitAnnotation(annotation) => {
             commit_annotation(ed, &state.coordinator, annotation)

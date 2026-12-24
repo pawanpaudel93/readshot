@@ -13,7 +13,7 @@ use gpui::{
 };
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
-use super::text::{paint_lines, size_of, Alignment, Paragraph, Run};
+use super::text::{paint_lines, row_starts, size_of, Alignment, Paragraph, Run};
 use crate::convert;
 use crate::element::{capture, PaintCx, Ui};
 use crate::geometry::{Border, Color, Font, Padding, Point, Rectangle, Shadow, Size, Vector};
@@ -79,10 +79,11 @@ pub(crate) struct Buffer {
 
 impl Buffer {
     pub fn new(text: impl Into<String>) -> Self {
+        let text = text.into();
         Self {
-            text: text.into(),
-            caret: 0,
-            anchor: 0,
+            caret: text.len(),
+            anchor: text.len(),
+            text,
         }
     }
 
@@ -171,6 +172,17 @@ impl Buffer {
             .map_or(self.text.len(), |(at, w)| i + at + w.len())
     }
 
+    /// The word at a click on the character at `i`. Past the end of a line
+    /// it is the last one.
+    fn word_clicked(&self, i: usize) -> Range<usize> {
+        let line = self.line_at(i);
+        self.word_at(if i == line.end && i > line.start {
+            self.before(i)
+        } else {
+            i
+        })
+    }
+
     /// The word, or run of spaces, around `i`.
     fn word_at(&self, i: usize) -> Range<usize> {
         self.text
@@ -213,11 +225,33 @@ struct Preedit {
     selected: Range<usize>,
 }
 
+/// What a drag selects.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Drag {
+    Characters,
+    /// Whole words, or lines, and always this one.
+    Words(Range<usize>),
+    Lines(Range<usize>),
+}
+
+/// A place for the caret.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Spot {
+    at: usize,
+    /// Where a line is broken to fit, the end of a row and the start of
+    /// the next are the same place in the text: this is the end.
+    row_end: bool,
+}
+
 /// Kept in the window between frames.
 pub(crate) struct FieldState {
     pub buffer: Buffer,
     preedit: Option<Preedit>,
-    dragging: bool,
+    drag: Option<Drag>,
+    /// See [`Spot`].
+    row_end: bool,
+    /// Where across the field ↑ and ↓ keep to, past shorter lines.
+    column: Option<f32>,
     /// The caret last moved then; it is drawn solid at first.
     moved: Instant,
     /// Draws the window again when the caret blinks.
@@ -231,7 +265,9 @@ impl FieldState {
         Self {
             buffer: Buffer::default(),
             preedit: None,
-            dragging: false,
+            drag: None,
+            row_end: false,
+            column: None,
             moved: Instant::now(),
             blink: None,
             scroll: 0.0,
@@ -269,10 +305,13 @@ impl FieldState {
         }
     }
 
-    fn shown_caret(&self) -> usize {
-        match &self.preedit {
-            None => self.buffer.caret,
-            Some(_) => self.shown_selection().end,
+    fn shown_caret(&self) -> Spot {
+        Spot {
+            at: match &self.preedit {
+                None => self.buffer.caret,
+                Some(_) => self.shown_selection().end,
+            },
+            row_end: self.row_end,
         }
     }
 }
@@ -306,13 +345,20 @@ struct Lines {
 }
 
 impl Lines {
-    /// Top left of the caret at byte `i`.
-    fn position(&self, i: usize) -> Point {
+    /// Top left of the caret at a place.
+    fn position(&self, Spot { at: i, row_end }: Spot) -> Point {
         let (mut start, mut y) = (0, 0.0);
         for (n, line) in self.lines.iter().enumerate() {
             if i <= start + line.len() || n + 1 == self.lines.len() {
+                let i = (i - start).min(line.len());
+                // GPUI gives the end of the row before.
+                let row = row_starts(line).position(|(at, _)| at == i && !row_end);
+                if let Some(row) = row {
+                    let down = (row + 1) as f32 * self.line_height;
+                    return self.origin + Vector::new(0.0, y + down);
+                }
                 let p = line
-                    .position_for_index((i - start).min(line.len()), px(self.line_height))
+                    .position_for_index(i, px(self.line_height))
                     .map(convert::from_point)
                     .unwrap_or_default();
                 return self.origin + Vector::new(p.x, y + p.y);
@@ -327,8 +373,19 @@ impl Lines {
         (line.wrap_boundaries.len() + 1) as f32 * self.line_height
     }
 
-    /// The byte closest to a point, above and below the text too.
-    fn index(&self, at: Point) -> usize {
+    /// The place closest to a point, above and below the text too.
+    fn spot(&self, to: Point) -> Spot {
+        let at = self.index(to, false);
+        let next_row = self.position(Spot { at, row_end: false }).y > to.y;
+        Spot {
+            at,
+            row_end: next_row && to.y >= self.origin.y,
+        }
+    }
+
+    /// The byte closest to a point, or the start of the character under
+    /// it.
+    fn index(&self, at: Point, under: bool) -> usize {
         let at = at - Vector::new(self.origin.x, self.origin.y);
         if at.y < 0.0 {
             return 0;
@@ -338,7 +395,12 @@ impl Lines {
             let height = self.height(line);
             if at.y < y + height {
                 let local = convert::point(Point::new(at.x.max(0.0), at.y - y));
-                let (Ok(i) | Err(i)) = line.closest_index_for_position(local, px(self.line_height));
+                let line_height = px(self.line_height);
+                let (Ok(i) | Err(i)) = if under {
+                    line.index_for_position(local, line_height)
+                } else {
+                    line.closest_index_for_position(local, line_height)
+                };
                 return start + i;
             }
             start += line.len() + 1;
@@ -352,12 +414,13 @@ impl Lines {
         if range.is_empty() {
             return Vec::new();
         }
-        let (from, to) = (self.position(range.start), self.position(range.end));
+        let spot = |at, row_end| self.position(Spot { at, row_end });
+        let (from, to) = (spot(range.start, false), spot(range.end, true));
         let rows = ((to.y - from.y) / self.line_height).round() as usize;
         let right = |row: f32| {
             // The end of the row the point is on.
             let far = Point::new(f32::MAX / 4.0, row + self.line_height / 2.0);
-            self.position(self.index(far)).x
+            self.position(self.spot(far)).x
         };
         (0..=rows)
             .map(|n| {
@@ -675,28 +738,28 @@ impl Field {
                     return;
                 }
                 take_focus(&ui, key, id.as_ref());
+                let spot;
                 let (anchor, caret) = {
                     let mut s = state.borrow_mut();
                     s.preedit = None;
-                    s.dragging = e.click_count == 1;
                     s.moved = Instant::now();
-                    let i = s
-                        .buffer
-                        .boundary(text.index(convert::from_point(e.position)));
-                    match e.click_count {
-                        1 if e.modifiers.shift => (s.buffer.anchor, i),
-                        1 => (i, i),
-                        2 => {
-                            let w = s.buffer.word_at(i);
-                            (w.start, w.end)
-                        }
-                        _ => {
-                            let l = s.buffer.line_at(i);
-                            (l.start, l.end)
-                        }
+                    let to = convert::from_point(e.position);
+                    spot = text.spot(to);
+                    let i = s.buffer.boundary(spot.at);
+                    let under = s.buffer.boundary(text.index(to, true));
+                    s.drag = Some(match e.click_count {
+                        1 => Drag::Characters,
+                        2 => Drag::Words(s.buffer.word_clicked(under)),
+                        _ => Drag::Lines(s.buffer.line_at(under)),
+                    });
+                    match &s.drag {
+                        Some(Drag::Words(r) | Drag::Lines(r)) => (r.start, r.end),
+                        _ if e.modifiers.shift => (s.buffer.anchor, i),
+                        _ => (i, i),
                     }
                 };
                 select(Action::Select { anchor, caret }, window, app);
+                state.borrow_mut().row_end = spot.row_end;
                 window.refresh();
                 capture(&ui, app);
             });
@@ -705,23 +768,49 @@ impl Field {
         let held = state.clone();
         cx.window
             .on_mouse_event(move |e: &MouseMoveEvent, phase, window, app| {
-                if !phase.capture() || !held.borrow().dragging {
+                if !phase.capture() {
                     return;
                 }
-                let (anchor, before) = {
-                    let s = held.borrow();
-                    (s.buffer.anchor, s.buffer.caret)
+                let Some(drag) = held.borrow().drag.clone() else {
+                    return;
                 };
-                let caret = lines.index(convert::from_point(e.position));
-                if caret != before {
+                let to = convert::from_point(e.position);
+                let spot = lines.spot(to);
+                let (before, select) = {
+                    let s = held.borrow();
+                    let b = &s.buffer;
+                    let under = b.boundary(lines.index(to, true));
+                    let whole = |first: Range<usize>, now: Range<usize>| {
+                        if now.start < first.start {
+                            (first.end, now.start)
+                        } else {
+                            (first.start, now.end.max(first.end))
+                        }
+                    };
+                    let select = match drag {
+                        Drag::Characters => (b.anchor, b.boundary(spot.at)),
+                        Drag::Words(first) => whole(first, b.word_clicked(under)),
+                        Drag::Lines(first) => whole(first, b.line_at(under)),
+                    };
+                    ((b.anchor, b.caret), select)
+                };
+                if select != before {
+                    let (anchor, caret) = select;
                     act(Action::Select { anchor, caret }, window, app);
+                }
+                let turned = {
+                    let mut s = held.borrow_mut();
+                    std::mem::replace(&mut s.row_end, spot.row_end) != spot.row_end
+                };
+                if turned {
+                    window.refresh();
                 }
                 capture(&ui, app);
             });
         cx.window
             .on_mouse_event(move |_: &MouseUpEvent, phase, _, _| {
                 if phase.capture() {
-                    state.borrow_mut().dragging = false;
+                    state.borrow_mut().drag = None;
                 }
             });
     }
@@ -731,19 +820,35 @@ impl Field {
         let multiline = self.multiline;
         Rc::new(move |b, window, app| {
             let buffer = state.borrow().buffer.clone();
-            let goto = |m: Motion, selecting: bool| {
+            // How the caret comes to rest, where the text alone can't say.
+            let (mut row_end, mut column) = (false, None);
+            let mut goto = |m: Motion, selecting: bool| {
                 buffer.target(m, selecting).unwrap_or_else(|| {
-                    let at = lines.position(buffer.caret);
+                    let (caret, kept) = {
+                        let s = state.borrow();
+                        let caret = Spot {
+                            at: buffer.caret,
+                            row_end: s.row_end,
+                        };
+                        (caret, s.column)
+                    };
+                    let at = lines.position(caret);
+                    let x = kept.unwrap_or(at.x);
                     let middle = at.y + lines.line_height / 2.0;
                     let end = buffer.text.len();
                     let to = match m {
                         _ if !multiline => return if m == Motion::Home { 0 } else { end },
                         Motion::Home => Point::new(lines.origin.x, middle),
                         Motion::End => Point::new(f32::MAX / 4.0, middle),
-                        Motion::Up => Point::new(at.x, middle - lines.line_height),
-                        _ => Point::new(at.x, middle + lines.line_height),
+                        Motion::Up => Point::new(x, middle - lines.line_height),
+                        _ => Point::new(x, middle + lines.line_height),
                     };
-                    lines.index(to)
+                    if matches!(m, Motion::Up | Motion::Down) {
+                        column = Some(x);
+                    }
+                    let spot = lines.spot(to);
+                    row_end = spot.row_end;
+                    spot.at
                 })
             };
             let copy = |app: &mut App| {
@@ -820,6 +925,8 @@ impl Field {
                 Binding::Custom(()) => return KeyUse::Ignored,
             };
             act(action, window, app);
+            let mut s = state.borrow_mut();
+            (s.row_end, s.column) = (row_end, column);
             KeyUse::Used
         })
     }
@@ -848,6 +955,7 @@ fn fill(window: &mut Window, b: Rectangle, color: Color) {
 pub(crate) fn apply(state: &RefCell<FieldState>, action: &Action, window: &mut Window) {
     let mut s = state.borrow_mut();
     s.buffer.perform(action);
+    (s.row_end, s.column) = (false, None);
     s.moved = Instant::now();
     window.refresh();
 }
@@ -959,7 +1067,10 @@ impl InputHandler for Ime {
         _: &mut App,
     ) -> Option<gpui::Bounds<gpui::Pixels>> {
         let (text, _) = self.state.borrow().shown();
-        let at = self.lines.position(from_utf16(&text, range.start));
+        let at = self.lines.position(Spot {
+            at: from_utf16(&text, range.start),
+            row_end: false,
+        });
         Some(convert::bounds(Rectangle::new(
             at,
             Size::new(1.0, self.lines.line_height),
@@ -973,7 +1084,7 @@ impl InputHandler for Ime {
         _: &mut App,
     ) -> Option<usize> {
         let (text, _) = self.state.borrow().shown();
-        let i = self.lines.index(convert::from_point(point));
+        let i = self.lines.index(convert::from_point(point), false);
         Some(to_utf16(&text, i.min(text.len())))
     }
 
@@ -1059,6 +1170,8 @@ mod tests {
         assert_eq!(b.line_at(13), 11..21);
         assert_eq!(b.line_at(0), 0..10);
         assert_eq!(b.word_at(21), 18..21, "past the end takes the last word");
+        assert_eq!(b.word_clicked(9), 6..10);
+        assert_eq!(b.word_clicked(10), 6..10, "past the end of a line too");
     }
 
     #[test]
@@ -1070,7 +1183,7 @@ mod tests {
             selected: 6..6,
         });
         assert_eq!(s.shown(), ("aにほb".into(), Some(1..7)));
-        assert_eq!(s.shown_caret(), 7);
+        assert_eq!(s.shown_caret().at, 7);
         assert_eq!(s.buffer.text(), "ab");
     }
 

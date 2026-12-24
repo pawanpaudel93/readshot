@@ -11,13 +11,14 @@ use crate::keyboard::{Event, Key, Modifiers};
 use crate::layout::{expand, Limits};
 use crate::theme::Theme;
 use crate::widget::container::paint_box;
-use crate::widget::mix;
+use crate::widget::{mix, Id};
 
 /// The text of a [`text_editor`], with its caret.
 #[derive(Clone, Debug, Default)]
 pub struct Content(Buffer);
 
 impl Content {
+    /// With the caret at the end.
     pub fn with_text(text: &str) -> Self {
         Self(Buffer::new(text))
     }
@@ -88,6 +89,7 @@ type KeyBinding<M> = Rc<dyn Fn(KeyPress) -> Option<Binding<M>>>;
 
 pub struct TextEditor<'a, M> {
     content: &'a Content,
+    id: Option<Id>,
     placeholder: String,
     on_action: Option<Rc<dyn Fn(Action) -> M>>,
     key_binding: KeyBinding<M>,
@@ -98,6 +100,12 @@ pub struct TextEditor<'a, M> {
 }
 
 impl<'a, M> TextEditor<'a, M> {
+    /// The name it is given the focus by.
+    pub fn id(mut self, id: impl Into<Id>) -> Self {
+        self.id = Some(id.into());
+        self
+    }
+
     pub fn placeholder(mut self, p: &str) -> Self {
         p.clone_into(&mut self.placeholder);
         self
@@ -132,7 +140,7 @@ impl<'a, M> TextEditor<'a, M> {
     fn field(&self, state: Rc<std::cell::RefCell<FieldState>>, key: u64) -> Field {
         Field {
             state,
-            id: None,
+            id: self.id.clone(),
             placeholder: self.placeholder.clone(),
             font: Font::DEFAULT,
             size: self.size,
@@ -176,7 +184,7 @@ impl<M: 'static> Widget<M> for TextEditor<'_, M> {
         let over = cx.is_hovered(&hitbox);
         let status = match (
             &self.on_action,
-            is_focused(cx.ui, cx.key, None, &state),
+            is_focused(cx.ui, cx.key, self.id.as_ref(), &state),
             over,
         ) {
             (None, ..) => Status::Disabled,
@@ -250,6 +258,7 @@ impl<'a, M: 'static> From<TextEditor<'a, M>> for Element<'a, M> {
 pub fn text_editor<M: 'static>(content: &Content) -> TextEditor<'_, M> {
     TextEditor {
         content,
+        id: None,
         placeholder: String::new(),
         on_action: None,
         key_binding: Rc::new(Binding::from_key_press),

@@ -3,6 +3,7 @@
 use raw_window_handle::RawWindowHandle;
 use x11rb::connection::Connection;
 use x11rb::errors::ReplyError;
+use x11rb::properties::{WmSizeHints, WmSizeHintsSpecification};
 use x11rb::protocol::shape::{self, ConnectionExt as _};
 use x11rb::protocol::xproto::{
     ClientMessageEvent, ClipOrdering, ConfigureWindowAux, ConnectionExt as _, EventMask, PropMode,
@@ -11,7 +12,7 @@ use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
 use super::Handle;
-use crate::geometry::Point;
+use crate::geometry::{Point, Size};
 use crate::window::{Level, Position, Settings};
 
 pub(super) fn kind(_: &Settings) -> gpui::WindowKind {
@@ -97,6 +98,22 @@ pub(crate) fn opened(w: &Handle, s: &Settings, at: Option<Point>) {
             )?
             .check()?;
         }
+        // GPUI leaves out that a window has one size, which tiling window
+        // managers go by, and gives the smallest size unscaled.
+        let px = |size: Size| {
+            let px = |v: f32| (v * w.scale).round() as i32;
+            (px(size.width), px(size.height))
+        };
+        let mut hints = WmSizeHints::get_normal_hints(c, window)?
+            .reply()?
+            .unwrap_or_default();
+        if s.resizable {
+            hints.min_size = s.min_size.map(px);
+        } else {
+            hints.min_size = Some(px(s.size));
+            hints.max_size = hints.min_size;
+        }
+        hints.set_normal_hints(c, window)?.check()?;
         Ok(())
     });
 }
@@ -131,10 +148,16 @@ pub(crate) fn position(w: &Handle) -> Option<Point> {
 pub(crate) fn set_visible(w: &Handle, visible: bool) {
     with(w, |c, window| {
         if visible {
-            c.map_window(window)?.check()
-        } else {
-            c.unmap_window(window)?.check()
+            return c.map_window(window)?.check();
         }
+        // Else the window manager would find it a new place when it is
+        // shown again.
+        let mut hints = WmSizeHints::get_normal_hints(c, window)?
+            .reply()?
+            .unwrap_or_default();
+        hints.position = Some((WmSizeHintsSpecification::UserSpecified, 0, 0));
+        hints.set_normal_hints(c, window)?.check()?;
+        c.unmap_window(window)?.check()
     });
 }
 
@@ -152,4 +175,49 @@ pub(crate) fn pass_clicks_through(w: &Handle) {
         )?
         .check()
     });
+}
+
+/// The character of the key that types `symbol` with ⇧ held.
+pub(crate) fn unshifted(symbol: char) -> Option<char> {
+    CONNECTION.with(|c| {
+        let c = c.as_ref()?;
+        let (first, last) = (c.setup().min_keycode, c.setup().max_keycode);
+        let keys = c
+            .get_keyboard_mapping(first, last - first + 1)
+            .ok()?
+            .reply()
+            .ok()?;
+        plain_of(&keys.keysyms, keys.keysyms_per_keycode.into(), symbol)
+    })
+}
+
+/// Looks `symbol` up in a keyboard map: for each key, what it types plain
+/// and with ⇧, for one layout and then the next.
+fn plain_of(keysyms: &[u32], per_key: usize, symbol: char) -> Option<char> {
+    // Latin-1 characters are their own keysym; others are marked.
+    let wanted = match u32::from(symbol) {
+        c if c < 0x100 => c,
+        c => 0x0100_0000 | c,
+    };
+    let layouts = |key: &'_ [u32]| -> Option<u32> {
+        let (pairs, _) = key.as_chunks::<2>();
+        pairs.iter().take(2).find(|p| p[1] == wanted).map(|p| p[0])
+    };
+    let plain = keysyms.chunks_exact(per_key.max(1)).find_map(layouts)?;
+    char::from_u32(plain).filter(|c| plain < 0x100 && !c.is_control())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_shifted_symbol_is_found_on_the_layout_in_use() {
+        // A German 0 key, and a 3 key.
+        let map = [0x30, 0x3d, 0x30, 0x3d, 0x33, 0xa7, 0x33, 0xa7];
+        assert_eq!(plain_of(&map, 4, '='), Some('0'));
+        assert_eq!(plain_of(&map, 4, '§'), Some('3'));
+        assert_eq!(plain_of(&map, 4, '!'), None);
+        assert_eq!(plain_of(&[], 0, '='), None);
+    }
 }

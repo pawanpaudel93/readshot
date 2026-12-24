@@ -1071,6 +1071,7 @@ fn redact_card<'a>(
         )
         .text_size(TYPE_CAPTION)
         .padding([4, 8])
+        .style(pick_list_style)
         .width(Length::Fill),
         lit(F::TextRedactStyle),
     );
@@ -1377,7 +1378,8 @@ fn lines_view<'a>(
         ButtonSize::Sm,
         (!ed.busy).then_some(Message::Editor(EditorMsg::CopyTextRequested)),
     )
-    .width(Length::Fill);
+    // Its shortcut needs the room.
+    .width(Length::Shrink);
     let copy_all = focus_ring(copy_all, lit(F::TextCopyAll));
     col.push(toggle)
         .push(row![copy_lines, copy_all].spacing(SP2))

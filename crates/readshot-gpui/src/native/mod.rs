@@ -18,7 +18,11 @@ mod system;
 #[path = "windows.rs"]
 mod system;
 
-pub(crate) use system::{move_to, opened, pass_clicks_through, pointer, position, set_visible};
+#[cfg(target_os = "windows")]
+pub(crate) use system::drag;
+pub(crate) use system::{
+    move_to, opened, pass_clicks_through, pointer, position, set_visible, unshifted,
+};
 
 /// A window as the system knows it, taken from a live GPUI window and
 /// used before anything can close it.
@@ -61,7 +65,9 @@ pub(crate) fn options(s: &Settings, title: String, app: &App) -> gpui::WindowOpt
         // macOS shows it once it is where and what it should be.
         show: !cfg!(target_os = "macos"),
         kind: system::kind(s),
-        is_resizable: s.resizable,
+        // On Windows GPUI would take the clicks on the top edge of a window
+        // without a title bar.
+        is_resizable: s.resizable && (s.decorations || !cfg!(windows)),
         is_minimizable: s.minimizable,
         window_background: if s.transparent {
             WindowBackgroundAppearance::Transparent

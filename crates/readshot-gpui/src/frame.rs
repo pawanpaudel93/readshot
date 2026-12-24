@@ -6,8 +6,8 @@ use std::rc::Rc;
 
 use gpui::{
     App, Context, FocusHandle, GlobalElementId, InspectorElementId, IntoElement, KeyDownEvent,
-    KeyUpEvent, LayoutId, ModifiersChangedEvent, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, Render, ScrollEvent, Window,
+    KeyUpEvent, LayoutId, ModifiersChangedEvent, MouseButton, MouseDownEvent, MouseExitEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Render, ScrollEvent, Window,
 };
 
 use crate::element::{Element, LayoutCx, Overlay, OverlayCx, PaintCx, Sender, Ui};
@@ -151,6 +151,8 @@ impl Root {
             let event = if window.is_window_active() {
                 window::Event::Focused
             } else {
+                // The window won't hear of its release.
+                root.ui.held_key.take();
                 window::Event::Unfocused
             };
             root.emit(event, cx);
@@ -245,6 +247,9 @@ impl gpui::Element for Frame {
         app: &mut App,
     ) -> Option<Placed> {
         window.set_focus_handle(&self.focus, app);
+        if cfg!(windows) {
+            self.notice_pointer_left(window, app);
+        }
         self.ui.begin_frame();
         let draw = self.host.draw();
         let (theme, style) = draw.look(self.id);
@@ -314,6 +319,10 @@ impl gpui::Element for Frame {
             Shadow::default(),
         );
         self.listen_mouse(window);
+        // Before the widgets: a see-through picture is a GPUI element of
+        // its own, and once one is painted GPUI adds listeners to it
+        // instead of to the window's focus.
+        self.listen_keys(window);
         shown.with_dependent_mut(|_, tree| {
             tree.0.paint(Parts {
                 window,
@@ -342,7 +351,6 @@ impl gpui::Element for Frame {
             };
             bar.paint(&self.ui, style, &title, close, window, app);
         }
-        self.listen_keys(window);
         self.ui.end_frame();
         let images = std::mem::take(&mut *self.ui.images.borrow_mut());
         self.ui
@@ -369,6 +377,42 @@ fn overlay_cx<'c>(
 }
 
 impl Frame {
+    /// On Windows GPUI redraws a window the pointer has left, but sends no
+    /// event for it.
+    fn notice_pointer_left(&self, window: &mut Window, app: &mut App) {
+        let Some(last) = self.ui.pointer.get() else {
+            return;
+        };
+        if window.is_window_hovered() || self.ui.held_button.get().is_some() {
+            return;
+        }
+        let left = MouseExitEvent {
+            position: convert::point(last),
+            pressed_button: None,
+            modifiers: window.modifiers(),
+        };
+        window.defer(app, move |window, app| {
+            window.dispatch_event(PlatformInput::MouseExited(left), app);
+        });
+    }
+
+    /// GPUI takes any release with Ctrl held for the right button's on
+    /// macOS, which would leave a drag begun without Ctrl stuck.
+    fn undo_ctrl_release(&self, window: &mut Window) {
+        let ui = self.ui.clone();
+        window.on_mouse_event(move |e: &MouseUpEvent, phase, window, app| {
+            let left_held = ui.held_button.get() == Some(MouseButton::Left);
+            if phase.capture() && left_held && e.button == MouseButton::Right {
+                app.stop_propagation();
+                let mut e = e.clone();
+                e.button = MouseButton::Left;
+                window.defer(app, move |window, app| {
+                    window.dispatch_event(PlatformInput::MouseUp(e), app);
+                });
+            }
+        });
+    }
+
     /// Listens before any widget does: notes where the pointer is, and
     /// once the widgets are done tells the app what became of the event.
     fn listen_mouse(&self, window: &mut Window) {
@@ -403,15 +447,20 @@ impl Frame {
             ui.pointer.set(Some(p));
             p
         };
+        if cfg!(target_os = "macos") {
+            self.undo_ctrl_release(window);
+        }
         listen::<MouseMoveEvent>(self, window, move |e, ui, _| mouse::Event::CursorMoved {
             position: at(ui, e.position),
         });
         listen::<MouseDownEvent>(self, window, move |e, ui, _| {
             at(ui, e.position);
+            ui.held_button.set(Some(e.button));
             mouse::Event::ButtonPressed(convert::button(e.button))
         });
         listen::<MouseUpEvent>(self, window, move |e, ui, _| {
             at(ui, e.position);
+            ui.held_button.set(None);
             mouse::Event::ButtonReleased(convert::button(e.button))
         });
         listen::<MouseExitEvent>(self, window, |_, ui, _| {
@@ -420,7 +469,10 @@ impl Frame {
         });
         listen::<ScrollEvent>(self, window, |e, _, _| mouse::Event::WheelScrolled {
             delta: match e.delta {
-                gpui::ScrollDelta::Lines(l) => mouse::ScrollDelta::Lines { x: l.x, y: l.y },
+                gpui::ScrollDelta::Lines(l) => {
+                    let n = convert::notches(l);
+                    mouse::ScrollDelta::Lines { x: n.x, y: n.y }
+                }
                 gpui::ScrollDelta::Pixels(p) => mouse::ScrollDelta::Pixels {
                     x: f32::from(p.x),
                     y: f32::from(p.y),
@@ -454,7 +506,7 @@ impl Frame {
             },
         );
 
-        let press = pass.clone();
+        let (press, ui) = (pass.clone(), self.ui.clone());
         window.on_key_event(move |e: &KeyDownEvent, phase, window, app| {
             if !phase.bubble() {
                 return;
@@ -465,6 +517,9 @@ impl Frame {
             // Alt but types.
             let types = !(modifiers.command() || modifiers.control() || modifiers.logo())
                 || e.prefer_character_input;
+            // GPUI does not tell a held key's repeats from new presses on
+            // X11.
+            let again = ui.held_key.replace(Some(key.clone())).as_ref() == Some(&key);
             let event = keyboard::Event::KeyPressed {
                 key,
                 modifiers,
@@ -472,17 +527,23 @@ impl Frame {
                     .key_char
                     .clone()
                     .filter(|t| types && !t.chars().any(char::is_control)),
-                repeat: e.is_held,
+                repeat: e.is_held || again,
             };
-            if press(event, window, app) != KeyUse::Types {
+            let used = press(event, window, app);
+            // Alt+F4, ⌘Q and the like are for the system once nobody here
+            // wants them.
+            let system = used == KeyUse::Ignored
+                && (cfg!(windows) && modifiers.alt() || modifiers.macos_command());
+            if used != KeyUse::Types && !system {
                 app.stop_propagation();
             }
         });
-        let release = pass.clone();
+        let (release, ui) = (pass.clone(), self.ui.clone());
         window.on_key_event(move |e: &KeyUpEvent, phase, window, app| {
             if phase.bubble() {
                 let (key, modifiers) =
                     keyboard::from_keystroke(&e.keystroke, Modifiers::from(window.modifiers()));
+                ui.held_key.borrow_mut().take_if(|held| *held == key);
                 release(keyboard::Event::KeyReleased { key, modifiers }, window, app);
             }
         });

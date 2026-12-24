@@ -82,6 +82,14 @@ pub(crate) fn key_label(k: (&'static str, &'static str)) -> &'static str {
     platform_key(k.0, k.1)
 }
 
+/// The box a text annotation is typed in.
+pub(crate) const TEXT_DRAFT_ID: &str = "editor-text-draft";
+
+/// Puts the caret in a text annotation's box, which just opened.
+pub(crate) fn focus_text_draft() -> Task<Message> {
+    focus_field(TEXT_DRAFT_ID)
+}
+
 /// Take the caret out of every text field.
 pub(crate) fn unfocus_text_fields<T: Send + 'static>() -> Task<T> {
     readshot_gpui::widget::operation::focus(readshot_gpui::widget::Id::new(NO_TEXT_FOCUS_ID))

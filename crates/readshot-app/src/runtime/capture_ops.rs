@@ -148,7 +148,7 @@ pub(super) fn on_window_picked(
             .cloned()
     });
     state.overlay_selections.clear();
-    let mut tasks = close_all_overlays(state);
+    let tasks = close_all_overlays(state);
     let Some(picked) = picked else {
         clear_pending_capture_state(state);
         return Task::batch(tasks);
@@ -165,11 +165,13 @@ pub(super) fn on_window_picked(
         window_id,
         ignore_shadows: false,
     };
-    tasks.push(Task::perform(
-        async move { coord.capture_window(req).await },
+    Task::batch(tasks).chain(Task::perform(
+        async move {
+            overlays_gone().await;
+            coord.capture_window(req).await
+        },
         |r| Message::Capture(CaptureMsg::RegionCaptured(r.map_err(|e| e.to_string()))),
-    ));
-    Task::batch(tasks)
+    ))
 }
 
 /// `CaptureMsg::OverlayShiftChanged`.
@@ -468,11 +470,18 @@ pub(super) fn on_overlay_selected(
         tasks.push(hud_open.map(|a| Message::Scroll(ScrollMsg::HudWindowReady(a))));
         return Task::batch(tasks);
     }
-    tasks.push(Task::done(Message::Capture(CaptureMsg::RegionRequested {
-        display_id,
-        rect,
-    })));
-    Task::batch(tasks)
+    Task::batch(tasks).chain(Task::perform(overlays_gone(), move |()| {
+        Message::Capture(CaptureMsg::RegionRequested {
+            display_id: display_id.clone(),
+            rect,
+        })
+    }))
+}
+
+/// Waits until closed overlays have left the screen: the desktop may still
+/// draw a frame or two with them, and a capture must not show them.
+async fn overlays_gone() {
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
 }
 
 /// `CaptureMsg::OverlaySelectionChanged`.

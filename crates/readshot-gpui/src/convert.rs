@@ -19,6 +19,13 @@ pub(crate) fn point(p: Point) -> gpui::Point<Pixels> {
     gpui::point(px(p.x), px(p.y))
 }
 
+/// Notches of a wheel. Linux and Windows count a notch as the lines of
+/// text it should move, three unless the user says otherwise.
+pub(crate) fn notches(lines: gpui::Point<f32>) -> Point {
+    let per_notch = if cfg!(target_os = "macos") { 1.0 } else { 3.0 };
+    Point::new(lines.x / per_notch, lines.y / per_notch)
+}
+
 pub(crate) fn from_point(p: gpui::Point<Pixels>) -> Point {
     Point::new(f32::from(p.x), f32::from(p.y))
 }

@@ -295,6 +295,10 @@ pub struct Ui {
     pub(crate) wanted_scroll: RefCell<HashMap<widget::Id, (ScrollTo, u8)>>,
     /// Where the pointer is, `None` when it is outside the window.
     pub(crate) pointer: Cell<Option<Point>>,
+    /// The key held down.
+    pub(crate) held_key: RefCell<Option<crate::keyboard::Key>>,
+    /// Which mouse button a drag holds down.
+    pub(crate) held_button: Cell<Option<gpui::MouseButton>>,
     /// A widget used the event being handled.
     pub(crate) captured: Cell<bool>,
     pub(crate) pictures: Rc<widget::image::Pictures>,

@@ -278,9 +278,14 @@ text_role!(text_acc, acc_text);
 /// Key chip on a dark surface (tooltips, overlay): the `tip_kbd_*`
 /// tokens, which are dark in both themes.
 fn key_chip_on_dark<'a>(label: &'a str) -> Element<'a, Message> {
-    container(text(label).size(TYPE_MICRO).style(|theme| text::Style {
-        color: Some(palette_for(theme).tip_kbd_fg),
-    }))
+    container(
+        text(label)
+            .size(TYPE_MICRO)
+            .wrapping(text::Wrapping::None)
+            .style(|theme| text::Style {
+                color: Some(palette_for(theme).tip_kbd_fg),
+            }),
+    )
     .padding([3, 6])
     .style(|theme| container::Style {
         background: Some(palette_for(theme).tip_kbd_bg.into()),
@@ -307,9 +312,14 @@ pub(crate) fn key_chip_on_primary_colors(p: &Palette) -> (Color, Color) {
 
 /// Key chip for use inside a Primary button.
 pub(crate) fn key_chip_on_primary<'a>(label: impl text::IntoText) -> Element<'a, Message> {
-    container(text(label).size(TYPE_MICRO).style(|theme| text::Style {
-        color: Some(key_chip_on_primary_colors(palette_for(theme)).1),
-    }))
+    container(
+        text(label)
+            .size(TYPE_MICRO)
+            .wrapping(text::Wrapping::None)
+            .style(|theme| text::Style {
+                color: Some(key_chip_on_primary_colors(palette_for(theme)).1),
+            }),
+    )
     .padding([3, 6])
     .style(|theme| container::Style {
         background: Some(key_chip_on_primary_colors(palette_for(theme)).0.into()),
@@ -345,6 +355,7 @@ pub(crate) fn key_chip_enabled<'a>(
     container(
         text(label)
             .size(TYPE_MICRO)
+            .wrapping(text::Wrapping::None)
             .style(move |theme| text::Style {
                 color: Some(key_chip_colors(palette_for(theme), enabled).1),
             }),
@@ -573,16 +584,18 @@ pub(crate) fn toast<'a>(
                 .style(text_t1)
                 .wrapping(text::Wrapping::Word),
         )
-        .max_width(if action.is_some() { 300 } else { 460 }),
+        .max_width(if action.is_some() { 300 } else { 436 }),
     ]
     .spacing(SP2)
     .align_y(Alignment::Center);
+    // Two buttons beside the longest message need more than it alone.
+    let widest = if action.is_some() { 540 } else { 460 };
     if let Some(a) = action {
         r = r.push(a);
     }
     container(r)
         .padding([8, 12])
-        .max_width(460)
+        .max_width(widest)
         .style(|theme| container::Style {
             border: Border {
                 radius: R_GROUP.into(),
@@ -591,6 +604,40 @@ pub(crate) fn toast<'a>(
             ..floating_bar_style(theme)
         })
         .into()
+}
+
+/// A drop-down: a Secondary button with a menu like the app's others.
+pub(crate) fn pick_list_style(
+    theme: &Theme,
+    status: readshot_gpui::widget::pick_list::Status,
+) -> readshot_gpui::widget::pick_list::Style {
+    use readshot_gpui::widget::pick_list::{Status, Style};
+    let p = palette_for(theme);
+    let button = button_style(
+        theme,
+        match status {
+            Status::Active => button::Status::Active,
+            Status::Hovered | Status::Opened => button::Status::Hovered,
+        },
+        ButtonKind::Secondary,
+    );
+    let mut border = button.border;
+    if status == Status::Opened {
+        border.color = p.acc;
+    }
+    Style {
+        text: p.t1,
+        background: match button.background {
+            Some(readshot_gpui::Background::Color(c)) => c,
+            _ => p.raised,
+        },
+        border,
+        menu_background: Color { a: 1.0, ..p.float },
+        menu_shadow: floating_bar_style(theme).shadow,
+        hovered_text: p.t1,
+        hovered_background: p.hover,
+        picked_background: p.acc_tint,
+    }
 }
 
 /// Text fields: raised fill, 1 px border, 2 px accent ring when focused.

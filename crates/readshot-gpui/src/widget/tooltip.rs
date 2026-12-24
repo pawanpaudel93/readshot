@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use gpui::MouseMoveEvent;
+use gpui::{MouseDownEvent, MouseMoveEvent};
 
 use crate::element::{Element, LayoutCx, Overlay, OverlayCx, PaintCx, Sender, Widget};
 use crate::geometry::{Length, Pixels, Point, Rectangle, Size};
@@ -40,6 +40,9 @@ impl<M> Tooltip<'_, M> {
         self
     }
 }
+
+/// Between a tip's edge and what it says, which the gap comes on top of.
+const PADDING: f32 = 5.0;
 
 /// When the pointer came to rest on the widget.
 #[derive(Default)]
@@ -78,6 +81,19 @@ impl<M: 'static> Widget<M> for Tooltip<'_, M> {
         let resting = cx.state(Resting::default);
         let hitbox = self.hitbox.take().expect("placed before it is painted");
         let (ui, delay) = (Rc::clone(cx.ui), self.delay);
+        // Something opened over the widget while the pointer rested.
+        if resting.borrow().0.get().is_some() && !ui.over(&hitbox, cx.window) {
+            resting.borrow().0.set(None);
+            cx.window.on_next_frame(|window, _| window.refresh());
+        }
+        let pressed = resting.clone();
+        cx.window
+            .on_mouse_event(move |_: &MouseDownEvent, phase, window, _| {
+                // The tip has done its job, and may cover what opens.
+                if phase.capture() && pressed.borrow().0.take().is_some() {
+                    window.refresh();
+                }
+            });
         cx.window
             .on_mouse_event(move |_: &MouseMoveEvent, phase, window, app| {
                 if !phase.capture() {
@@ -168,7 +184,13 @@ impl<M: 'static> Overlay for Tip<M> {
             usize::MAX,
             &Limits::with_compression(Size::ZERO, cx.viewport, Size::new(true, true)),
         );
-        self.at = place(self.around, size, self.position, self.gap, cx.viewport);
+        self.at = place(
+            self.around,
+            size,
+            self.position,
+            self.gap + PADDING,
+            cx.viewport,
+        );
         self.paint_cx(cx, |c, at, cx| c.prepaint(at, cx));
     }
 

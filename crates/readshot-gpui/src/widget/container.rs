@@ -17,6 +17,9 @@ pub struct Style {
     pub shadow: Shadow,
 }
 
+/// A shadow fades out at the blur radius; GPUI's goes on well past it.
+const REACH: f32 = 0.6;
+
 /// Draws a box's shadow, background and border.
 pub(crate) fn paint_box(
     window: &mut gpui::Window,
@@ -37,13 +40,16 @@ pub(crate) fn paint_box(
             &[gpui::BoxShadow {
                 color: convert::hsla(shadow.color),
                 offset: gpui::point(gpui::px(shadow.offset.x), gpui::px(shadow.offset.y)),
-                blur_radius: gpui::px(shadow.blur_radius),
+                blur_radius: gpui::px(shadow.blur_radius * REACH),
                 spread_radius: gpui::px(0.0),
                 inset: false,
             }],
         );
     }
     let bordered = border.width > 0.0 && border.color.a > 0.0;
+    // Whole pixels, rounded up from a half: GPUI rounds down.
+    let scale = window.scale_factor();
+    let width = (border.width * scale).round().max(1.0) / scale;
     if background.is_none() && !bordered {
         return;
     }
@@ -51,7 +57,7 @@ pub(crate) fn paint_box(
         b,
         corners,
         convert::background(background.unwrap_or(Color::TRANSPARENT.into())),
-        gpui::px(if bordered { border.width } else { 0.0 }),
+        gpui::px(if bordered { width } else { 0.0 }),
         convert::hsla(border.color),
         gpui::BorderStyle::Solid,
     ));

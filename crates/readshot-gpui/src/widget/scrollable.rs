@@ -15,8 +15,8 @@ use crate::element::{capture, Element, LayoutCx, PaintCx, Widget};
 use crate::geometry::{Border, Color, Length, Pixels, Point, Rectangle, Shadow, Size};
 use crate::layout::Limits;
 
-/// Pixels a wheel notch's line moves the content.
-const LINE: f32 = 60.0;
+/// Pixels a wheel notch moves the content.
+const NOTCH: f32 = 60.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Scrollbar {
@@ -394,7 +394,10 @@ impl<M: 'static> Widget<M> for Scrollable<'_, M> {
                     }
                     let mut by = match e.delta {
                         ScrollDelta::Pixels(p) => convert::from_point(p),
-                        ScrollDelta::Lines(l) => Point::new(l.x * LINE, l.y * LINE),
+                        ScrollDelta::Lines(l) => {
+                            let n = convert::notches(l);
+                            Point::new(n.x * NOTCH, n.y * NOTCH)
+                        }
                     };
                     // A plain wheel moves the only way there is; with ⇧ it
                     // moves sideways (macOS swaps the axes itself).

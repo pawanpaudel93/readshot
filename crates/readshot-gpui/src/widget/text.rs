@@ -158,8 +158,26 @@ impl MeasureText for WindowText<'_> {
 pub(crate) fn size_of(lines: &[WrappedLine], line_height: f32) -> Size {
     lines.iter().fold(Size::ZERO, |all, line| {
         let s = convert::from_size(line.size(px(line_height)));
+        // GPUI gives a wrapped line all the width it was allowed.
+        let width = row_starts(line)
+            .map(|(_, x)| x)
+            .chain([f32::from(line.unwrapped_layout.width)])
+            .fold((0.0f32, 0.0), |(widest, x), next| {
+                (widest.max(next - x), next)
+            })
+            .0
+            .min(s.width);
         // Whole pixels, so a box of just this width still holds the line.
-        Size::new(all.width.max(s.width.ceil()), all.height + s.height)
+        Size::new(all.width.max(width.ceil()), all.height + s.height)
+    })
+}
+
+/// Where each row of a wrapped line after the first begins: its byte, and
+/// how far along the unwrapped line that is.
+pub(crate) fn row_starts(line: &WrappedLine) -> impl Iterator<Item = (usize, f32)> + '_ {
+    line.wrap_boundaries().iter().filter_map(|b| {
+        let glyph = line.runs().get(b.run_ix)?.glyphs.get(b.glyph_ix)?;
+        Some((glyph.index, glyph.position.x.into()))
     })
 }
 

@@ -33,6 +33,7 @@ pub(super) fn on_edit_selected_text(state: &mut App) -> Task<Message> {
             content: edit.content,
             edit_index: Some(edit.index),
         });
+        return focus_text_draft();
     }
     Task::none()
 }

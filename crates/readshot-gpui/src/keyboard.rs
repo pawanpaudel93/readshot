@@ -204,24 +204,53 @@ pub enum Event {
     ModifiersChanged(Modifiers),
 }
 
-/// The key under `symbol` on a US layout. GPUI reports ⇧ with a digit or
+/// The key that types `symbol` with ⇧. GPUI reports ⇧ with a digit or
 /// punctuation key as the shifted symbol with no ⇧, and says nothing
-/// about the key itself.
+/// about the key itself. A digit stays one: French keyboards type them
+/// with ⇧.
 fn unshifted(symbol: char) -> Option<char> {
+    if symbol.is_ascii_alphanumeric() {
+        return None;
+    }
+    // Tests must not depend on the keyboard they are run with.
+    let found = (!cfg!(test)).then(|| crate::native::unshifted(symbol));
+    found.flatten().or_else(|| unshifted_us(symbol))
+}
+
+fn unshifted_us(symbol: char) -> Option<char> {
     const SHIFTED: &str = ")!@#$%^&*(_+{}|:\"<>?~";
     const PLAIN: &str = "0123456789-=[]\\;',./`";
     let i = SHIFTED.chars().position(|c| c == symbol)?;
     PLAIN.chars().nth(i)
 }
 
+/// GPUI spells out the number pad's symbols on Linux.
+fn plain_name(key: &str) -> &str {
+    match key {
+        "add" => "+",
+        "subtract" => "-",
+        "multiply" => "*",
+        "divide" => "/",
+        "decimal" => ".",
+        "equal" => "=",
+        _ => key,
+    }
+}
+
 /// `held` is what the keyboard says is down now, which keeps the ⇧ that
 /// GPUI leaves out of a shifted symbol.
 pub(crate) fn from_keystroke(k: &gpui::Keystroke, held: Modifiers) -> (Key, Modifiers) {
     let modifiers = Modifiers::from(k.modifiers) | (held & Modifiers::SHIFT);
-    if let Some(named) = key::Named::from_gpui(&k.key) {
+    let name = match k.key.as_str() {
+        // The number pad's, on Linux.
+        "prior" => "pageup",
+        "next" => "pagedown",
+        name => name,
+    };
+    if let Some(named) = key::Named::from_gpui(name) {
         return (Key::Named(named), modifiers);
     }
-    let mut chars = k.key.chars();
+    let mut chars = plain_name(&k.key).chars();
     let key = match (chars.next(), chars.next()) {
         (Some(c), None) => {
             let c = if modifiers.shift() {
@@ -252,6 +281,14 @@ mod tests {
         let (key, m) = from_keystroke(&stroke("alt-left"), Modifiers::ALT);
         assert_eq!(key, Key::Named(key::Named::ArrowLeft));
         assert_eq!(m, Modifiers::ALT);
+    }
+
+    #[test]
+    fn the_number_pad_types_its_symbols() {
+        for (name, key) in [("add", "+"), ("subtract", "-")] {
+            let (got, _) = from_keystroke(&stroke(name), Modifiers::empty());
+            assert_eq!(got, Key::Character(key.into()));
+        }
     }
 
     /// Ctrl+Shift+0 (Fit to View) reaches GPUI as Ctrl+`)`.

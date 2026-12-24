@@ -14,8 +14,37 @@ use crate::geometry::{
 };
 use crate::layout::{expand, Limits};
 use crate::mouse::Interaction;
+use crate::theme::Theme;
+
+/// The room around the mark of an option.
+const MENU_PAD: f32 = 2.0;
 
 type OnPick<T, M> = Rc<dyn Fn(T) -> M>;
+
+/// How a list looks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Style {
+    pub text: Color,
+    pub background: Color,
+    /// The open menu has it too.
+    pub border: Border,
+    pub menu_background: Color,
+    pub menu_shadow: Shadow,
+    /// The option under the pointer.
+    pub hovered_text: Color,
+    pub hovered_background: Color,
+    /// The option picked before.
+    pub picked_background: Color,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Status {
+    Active,
+    Hovered,
+    Opened,
+}
+
+type StyleFn = Rc<dyn Fn(&Theme, Status) -> Style>;
 
 pub struct PickList<T, M> {
     options: Vec<T>,
@@ -24,10 +53,16 @@ pub struct PickList<T, M> {
     text_size: f32,
     padding: Padding,
     width: Length,
+    style: StyleFn,
     hitbox: Option<Hitbox>,
 }
 
 impl<T, M> PickList<T, M> {
+    pub fn style(mut self, f: impl Fn(&Theme, Status) -> Style + 'static) -> Self {
+        self.style = Rc::new(f);
+        self
+    }
+
     pub fn text_size(mut self, s: impl Into<Pixels>) -> Self {
         self.text_size = s.into().0;
         self
@@ -80,6 +115,7 @@ impl<T: ToString + Clone + PartialEq + 'static, M: 'static> Widget<M> for PickLi
                 on_pick: self.on_pick.clone(),
                 text_size: self.text_size,
                 padding: self.padding,
+                style: self.style.clone(),
                 around: bounds,
                 open: open.clone(),
                 sender: cx.sender.clone(),
@@ -96,25 +132,22 @@ impl<T: ToString + Clone + PartialEq + 'static, M: 'static> Widget<M> for PickLi
         let over = cx.is_hovered(&hitbox);
         cx.cursor(Interaction::Pointer, &hitbox);
 
-        let p = cx.theme.palette();
+        let status = match (*open.borrow(), over) {
+            (true, _) => Status::Opened,
+            (_, true) => Status::Hovered,
+            _ => Status::Active,
+        };
+        let style = (self.style)(cx.theme, status);
         paint_box(
             cx.window,
             b,
-            Some(mix(p.background, p.text, 0.06).into()),
-            Border {
-                color: if over || *open.borrow() {
-                    p.primary
-                } else {
-                    mix(p.background, p.text, 0.4)
-                },
-                width: 1.0,
-                radius: 5.0.into(),
-            },
+            Some(style.background.into()),
+            style.border,
             Shadow::default(),
         );
         if let Some(s) = &self.selected {
             let text = label(s.to_string(), self.text_size);
-            let lines = text.shape(p.text, cx.window);
+            let lines = text.shape(style.text, cx.window);
             let at = Rectangle::new(
                 Point::new(b.x + self.padding.left, b.y + self.padding.top),
                 Size::new(b.width, text.line_height()),
@@ -139,7 +172,7 @@ impl<T: ToString + Clone + PartialEq + 'static, M: 'static> Widget<M> for PickLi
         arrow.line_to(convert::point(tip));
         arrow.line_to(convert::point(tip + Vector::new(half, -half)));
         if let Ok(path) = arrow.build() {
-            cx.window.paint_path(path, convert::hsla(p.text));
+            cx.window.paint_path(path, convert::hsla(style.text));
         }
 
         let ui = Rc::clone(cx.ui);
@@ -161,6 +194,7 @@ struct Menu<T, M> {
     on_pick: OnPick<T, M>,
     text_size: f32,
     padding: Padding,
+    style: StyleFn,
     around: Rectangle,
     open: Rc<std::cell::RefCell<bool>>,
     sender: Sender<M>,
@@ -212,21 +246,13 @@ impl<T: ToString + Clone + PartialEq + 'static, M: 'static> Overlay for Menu<T, 
     }
 
     fn paint(&mut self, cx: &mut OverlayCx) {
-        let p = cx.theme.palette();
+        let style = (self.style)(cx.theme, Status::Active);
         paint_box(
             cx.window,
             self.bounds,
-            Some(mix(p.background, p.text, 0.06).into()),
-            Border {
-                color: mix(p.background, p.text, 0.4),
-                width: 1.0,
-                radius: 5.0.into(),
-            },
-            Shadow {
-                color: Color::BLACK.scale_alpha(0.3),
-                offset: Vector::new(0.0, 2.0),
-                blur_radius: 8.0,
-            },
+            Some(style.menu_background.into()),
+            style.border,
+            style.menu_shadow,
         );
         for (i, option) in self.options.iter().enumerate() {
             let row = self.row(i);
@@ -237,24 +263,27 @@ impl<T: ToString + Clone + PartialEq + 'static, M: 'static> Overlay for Menu<T, 
             if over || picked {
                 paint_box(
                     cx.window,
-                    row.expand(-1.0),
+                    row.expand(-MENU_PAD),
                     Some(
                         if over {
-                            p.primary
+                            style.hovered_background
                         } else {
-                            p.primary.scale_alpha(0.25)
+                            style.picked_background
                         }
                         .into(),
                     ),
                     Border {
-                        radius: 4.0.into(),
+                        radius: (style.border.radius.top_left - MENU_PAD).max(0.0).into(),
                         ..Border::default()
                     },
                     Shadow::default(),
                 );
             }
             let text = label(option.to_string(), self.text_size);
-            let lines = text.shape(if over { Color::WHITE } else { p.text }, cx.window);
+            let lines = text.shape(
+                if over { style.hovered_text } else { style.text },
+                cx.window,
+            );
             let at = Rectangle::new(
                 Point::new(row.x + self.padding.left, row.y + self.padding.top),
                 row.size(),
@@ -297,6 +326,32 @@ impl<'a, T: ToString + Clone + PartialEq + 'static, M: 'static> From<PickList<T,
     }
 }
 
+fn default(theme: &Theme, status: Status) -> Style {
+    let p = theme.palette();
+    let background = mix(p.background, p.text, 0.06);
+    Style {
+        text: p.text,
+        background,
+        border: Border {
+            color: match status {
+                Status::Active => mix(p.background, p.text, 0.4),
+                Status::Hovered | Status::Opened => p.primary,
+            },
+            width: 1.0,
+            radius: 5.0.into(),
+        },
+        menu_background: background,
+        menu_shadow: Shadow {
+            color: Color::BLACK.scale_alpha(0.3),
+            offset: Vector::new(0.0, 2.0),
+            blur_radius: 8.0,
+        },
+        hovered_text: Color::WHITE,
+        hovered_background: p.primary,
+        picked_background: p.primary.scale_alpha(0.25),
+    }
+}
+
 pub fn pick_list<T: Clone, M>(
     options: impl AsRef<[T]>,
     selected: Option<T>,
@@ -314,6 +369,7 @@ pub fn pick_list<T: Clone, M>(
             left: 10.0,
         },
         width: Length::Shrink,
+        style: Rc::new(default),
         hitbox: None,
     }
 }

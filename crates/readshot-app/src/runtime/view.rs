@@ -2312,7 +2312,7 @@ fn stage_editable_layers<'a>(
     scale: f32,
     (displayed_w, displayed_h): (f32, f32),
 ) -> Element<'a, Message> {
-    use readshot_gpui::widget::{stack, Space as IcedSpace};
+    use readshot_gpui::widget::{opaque, stack, Space as IcedSpace};
 
     let (image_w, image_h) = ed.effective_image_size();
     let image_offset = ed.crop_offset();
@@ -2343,6 +2343,9 @@ fn stage_editable_layers<'a>(
             // the default (newline). Clicking a button also commits
             // / cancels (below).
             readshot_gpui::widget::text_editor(content)
+                .id(readshot_gpui::widget::Id::new(
+                    super::key_focus::TEXT_DRAFT_ID,
+                ))
                 .placeholder(TEXT_PLACEHOLDER)
                 .on_action(|a| Message::Editor(EditorMsg::TextAction(a)))
                 .key_binding(editor_text_key_binding)
@@ -2386,7 +2389,12 @@ fn stage_editable_layers<'a>(
         .style(inline_text_box_style);
         let inline_layer = container(column![
             IcedSpace::new().height(Length::Fixed(geom.y)),
-            row![IcedSpace::new().width(Length::Fixed(geom.x)), editor]
+            // `opaque`: a click on the box's edge is not one on the image,
+            // which would place the text and start another.
+            row![
+                IcedSpace::new().width(Length::Fixed(geom.x)),
+                opaque(editor)
+            ]
         ])
         .width(Length::Fixed(displayed_w))
         .height(Length::Fixed(displayed_h));
@@ -2842,12 +2850,12 @@ fn editor_popover_layers<'a>(
 
     let mono = mono_font();
     let busy = ed.busy;
-    layers.push(
+    // `opaque`: nothing under an open popover lights up or shows a tip.
+    layers.push(opaque(
         mouse_area(IcedSpace::new().width(Length::Fill).height(Length::Fill))
             .on_press(Message::Editor(EditorMsg::PopoverClosed))
-            .interaction(readshot_gpui::mouse::Interaction::Idle)
-            .into(),
-    );
+            .interaction(readshot_gpui::mouse::Interaction::Idle),
+    ));
     let body = match which {
         EditorPopover::Color => color_popover(
             ed.model.effective_color(),
@@ -2914,9 +2922,11 @@ fn editor_with_panel<'a>(
         .height(Length::Fill)
         .into();
     let scrim = |msg: Message| {
-        mouse_area(IcedSpace::new().width(Length::Fill).height(Length::Fill))
-            .on_press(msg)
-            .interaction(readshot_gpui::mouse::Interaction::Idle)
+        opaque(
+            mouse_area(IcedSpace::new().width(Length::Fill).height(Length::Fill))
+                .on_press(msg)
+                .interaction(readshot_gpui::mouse::Interaction::Idle),
+        )
     };
     match mode {
         PanelMode::Hidden | PanelMode::Collapsed => canvas_area,
@@ -4524,7 +4534,8 @@ fn settings_capture_pane(state: &App) -> Vec<Element<'_, Message>> {
                 |r| Message::Settings(SettingsMsg::Edit(SettingsMessage::SetHistoryRetention(r))),
             )
             .text_size(TYPE_BODY)
-            .padding([7, 10]),
+            .padding([7, 10])
+            .style(pick_list_style),
             "Next Retention Option",
             Some(SETTINGS_RETENTION_KEY),
             Position::Top,
@@ -4757,7 +4768,8 @@ fn settings_export_pane(state: &App) -> Vec<Element<'_, Message>> {
                 |f| Message::Settings(SettingsMsg::Edit(SettingsMessage::SetDefaultFormat(f))),
             )
             .text_size(TYPE_BODY)
-            .padding([7, 10]),
+            .padding([7, 10])
+            .style(pick_list_style),
             "Next Format",
             Some(SETTINGS_FORMAT_KEY),
             Position::Top,

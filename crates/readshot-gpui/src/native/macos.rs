@@ -87,7 +87,16 @@ pub(crate) fn pass_clicks_through(w: &Handle) {
     }
 }
 
-/// The system says where the pointer is once it is over a new window.
-pub(crate) fn pointer(_: &Handle) -> Option<Point> {
+/// Where the pointer is in the window, when it is over it.
+pub(crate) fn pointer(w: &Handle) -> Option<Point> {
+    let win = window(w)?;
+    let at = win.mouseLocationOutsideOfEventStream();
+    let size = win.contentView()?.frame().size;
+    let inside = (0.0..size.width).contains(&at.x) && (0.0..size.height).contains(&at.y);
+    inside.then(|| Point::new(at.x as f32, (size.height - at.y) as f32))
+}
+
+/// GPUI reports the key itself on macOS.
+pub(crate) fn unshifted(_: char) -> Option<char> {
     None
 }

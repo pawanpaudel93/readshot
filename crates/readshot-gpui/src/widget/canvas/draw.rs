@@ -433,7 +433,7 @@ impl Frame {
         self.at = self.at.moved(by * self.at.scale);
     }
 
-    /// Enlarges what is drawn from now on, line widths too.
+    /// Enlarges what is drawn from now on. Lines keep their width.
     pub fn scale(&mut self, k: f32) {
         self.at.scale *= k;
     }
@@ -451,15 +451,10 @@ impl Frame {
         self.ops.push(Op::Stroke {
             path: path.clone(),
             color: s.style.color(),
-            width: s.width * self.at.scale,
+            width: s.width,
             cap: s.line_cap,
             join: s.line_join,
-            dash: s
-                .line_dash
-                .segments
-                .iter()
-                .map(|d| d * self.at.scale)
-                .collect(),
+            dash: s.line_dash.segments.to_vec(),
             at: self.at,
         });
     }
@@ -481,8 +476,9 @@ impl Frame {
 
 struct Recorded {
     ops: Vec<Op>,
-    /// GPUI paths of the ops, for a canvas whose top left is here.
-    built: RefCell<Option<(Point, Vec<Built>)>>,
+    /// GPUI paths of the ops, for a canvas whose top left is here on a
+    /// display of this scale.
+    built: RefCell<Option<((Point, f32), Vec<Built>)>>,
 }
 
 #[derive(Clone)]
@@ -514,7 +510,15 @@ fn scaled_box(b: Rectangle, r: Radius, at: Transform) -> (Rectangle, Radius) {
     )
 }
 
-fn build(op: &Op, origin: Point) -> Option<Built> {
+/// Whether a border of `width` inside `b` covers whole pixels. GPUI moves
+/// any other to the nearest ones, off the lines drawn around it.
+fn on_pixels(b: Rectangle, width: f32, scale: f32) -> bool {
+    [b.x, b.y, b.x + b.width, b.y + b.height, width]
+        .iter()
+        .all(|v| (v * scale - (v * scale).round()).abs() < 0.02)
+}
+
+fn build(op: &Op, origin: Point, scale: f32) -> Option<Built> {
     let origin = Vector::new(origin.x, origin.y);
     match op {
         Op::Fill(path, fill, at) => {
@@ -555,11 +559,14 @@ fn build(op: &Op, origin: Point) -> Option<Built> {
                 return None;
             }
             let at = at.moved(origin);
-            if let (Some((b, r)), true) = (path.as_box, dash.is_empty()) {
-                // The line is centered on the edge; a quad's border is
-                // inside it.
-                let (bounds, r) = scaled_box(b, r, at);
-                let half = width / 2.0;
+            let half = width / 2.0;
+            // The line is centered on the edge; a quad's border is inside it.
+            let sharp = path
+                .as_box
+                .filter(|_| dash.is_empty())
+                .map(|(b, r)| scaled_box(b, r, at))
+                .filter(|(b, _)| on_pixels(b.expand(half), *width, scale));
+            if let Some((bounds, r)) = sharp {
                 let grow = |r: f32| if r > 0.0 { r + half } else { 0.0 };
                 return Some(Built::Box {
                     bounds: bounds.expand(half),
@@ -608,9 +615,11 @@ fn build(op: &Op, origin: Point) -> Option<Built> {
 impl Geometry {
     pub(crate) fn paint(&self, origin: Point, window: &mut Window, app: &mut App) {
         let mut built = self.0.built.borrow_mut();
-        if built.as_ref().is_none_or(|(at, _)| *at != origin) {
-            let ops = self.0.ops.iter().filter_map(|op| build(op, origin));
-            *built = Some((origin, ops.collect()));
+        let place = (origin, window.scale_factor());
+        if built.as_ref().is_none_or(|(at, _)| *at != place) {
+            let ops = self.0.ops.iter();
+            let ops = ops.filter_map(|op| build(op, origin, place.1));
+            *built = Some((place, ops.collect()));
         }
         for b in built.iter().flat_map(|(_, b)| b) {
             match b {
@@ -712,23 +721,35 @@ mod tests {
 
     /// Icons are drawn on a 24-unit grid scaled to their size.
     #[test]
-    fn scaling_moves_points_and_thickens_lines() {
+    fn scaling_moves_points_and_keeps_line_widths() {
         let mut f = Frame::new(Size::new(48.0, 48.0));
         f.translate(Vector::new(10.0, 0.0));
         f.scale(2.0);
         f.stroke(
             &Path::rectangle(Point::new(1.0, 1.0), Size::new(4.0, 4.0)),
-            Stroke::default().with_width(1.5),
+            Stroke::default().with_width(2.0),
         );
-        let Some(Built::Box { bounds, border, .. }) = build(&f.ops[0], Point::new(100.0, 0.0))
+        let Some(Built::Box { bounds, border, .. }) = build(&f.ops[0], Point::new(100.0, 0.0), 1.0)
         else {
-            panic!("a rectangle is drawn as a box");
+            panic!("a rectangle on whole pixels is drawn as a box");
         };
-        assert_eq!(border.width, 3.0);
+        assert_eq!(border.width, 2.0);
         assert_eq!(
             bounds,
-            Rectangle::new(Point::new(110.5, 0.5), Size::new(11.0, 11.0))
+            Rectangle::new(Point::new(111.0, 1.0), Size::new(10.0, 10.0))
         );
+    }
+
+    #[test]
+    fn a_line_between_pixels_is_not_moved_to_them() {
+        let mut f = Frame::new(Size::new(48.0, 48.0));
+        f.stroke(
+            &Path::rectangle(Point::new(1.0, 1.0), Size::new(4.0, 4.0)),
+            Stroke::default().with_width(1.0),
+        );
+        let drawn = |scale| build(&f.ops[0], Point::ORIGIN, scale);
+        assert!(matches!(drawn(1.0), Some(Built::Path(..))));
+        assert!(matches!(drawn(2.0), Some(Built::Box { .. })));
     }
 
     #[test]

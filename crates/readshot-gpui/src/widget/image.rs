@@ -99,9 +99,18 @@ const TILE: u32 = 8192;
 
 /// A picture ready to draw, in pieces no larger than [`TILE`].
 struct Picture {
+    source: Source,
     width: u32,
     height: u32,
     tiles: Vec<(Rectangle<u32>, Arc<RenderImage>)>,
+}
+
+/// What a picture was made from, which says how long it may be kept.
+enum Source {
+    Pixels,
+    /// The app lets go of these once the picture is replaced.
+    Encoded(Bytes),
+    File,
 }
 
 impl Picture {
@@ -135,6 +144,7 @@ impl Picture {
             }
         }
         Some(Self {
+            source: Source::Pixels,
             width,
             height,
             tiles,
@@ -146,8 +156,17 @@ impl Picture {
         Self::from_rgba(rgba.width(), rgba.height(), rgba.as_raw())
     }
 
-    fn pixels(&self) -> u64 {
-        u64::from(self.width) * u64::from(self.height)
+    /// Whether to keep it while no window shows it: a small one the app
+    /// may show again. One the app has replaced must go, since a redacted
+    /// image replaces the original this way.
+    fn keep(&self) -> bool {
+        let small = u64::from(self.width) * u64::from(self.height) <= KEEP_MAX_PIXELS;
+        small
+            && match &self.source {
+                Source::Pixels => false,
+                Source::Encoded(b) => !b.is_unique(),
+                Source::File => true,
+            }
     }
 }
 
@@ -217,11 +236,19 @@ impl Pictures {
             }
             Handle::Bytes(_, b) => {
                 let b = b.clone();
-                Box::new(move || Picture::decode(&b))
+                Box::new(move || {
+                    let picture = Picture::decode(&b)?;
+                    let source = Source::Encoded(b);
+                    Some(Picture { source, ..picture })
+                })
             }
             Handle::Path(_, p) => {
                 let p = p.clone();
-                Box::new(move || Picture::decode(&std::fs::read(p).ok()?))
+                Box::new(move || {
+                    let picture = Picture::decode(&std::fs::read(p).ok()?)?;
+                    let source = Source::File;
+                    Some(Picture { source, ..picture })
+                })
             }
         };
         self.entries.borrow_mut().insert(id, Entry::Loading);
@@ -270,18 +297,15 @@ impl Pictures {
             let used: HashSet<Id> = used.values().flatten().copied().collect();
             let mut entries = self.entries.borrow_mut();
             let mut kept = self.kept.borrow_mut();
-            kept.retain(|id| !used.contains(id) && entries.contains_key(id));
+            let keep = |entries: &HashMap<Id, Entry>, id: &Id| matches!(entries.get(id), Some(Entry::Ready(p)) if p.keep());
+            kept.retain(|id| !used.contains(id) && keep(&entries, id));
             let unused: Vec<Id> = entries
                 .keys()
                 .filter(|id| !used.contains(id) && !kept.contains(id))
                 .copied()
                 .collect();
             for id in unused {
-                let small = matches!(
-                    entries.get(&id),
-                    Some(Entry::Ready(p)) if p.pixels() <= KEEP_MAX_PIXELS
-                );
-                if small {
+                if keep(&entries, &id) {
                     kept.push_back(id);
                 } else {
                     freed.extend(entries.remove(&id));
@@ -519,6 +543,19 @@ pub fn image(handle: impl Into<Handle>) -> Image {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A redacted image replaces the original: the original must not stay
+    /// in memory because it is small.
+    #[test]
+    fn a_picture_the_app_let_go_of_is_not_kept() {
+        let mut p = Picture::from_rgba(1, 1, &[0; 4]).expect("valid pixels");
+        assert!(!p.keep());
+        let theirs = Bytes::from(vec![0; 4]);
+        p.source = Source::Encoded(theirs.clone());
+        assert!(p.keep());
+        drop(theirs);
+        assert!(!p.keep());
+    }
 
     #[test]
     fn a_long_capture_is_cut_into_pieces_that_cover_it() {
