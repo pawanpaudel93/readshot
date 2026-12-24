@@ -198,12 +198,11 @@ impl Program<Message> for WindowPickProgram {
     fn draw(
         &self,
         state: &Self::State,
-        renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
         _cursor: mouse::Cursor,
-    ) -> Vec<Geometry<Renderer>> {
-        let mut frame = Frame::new(renderer, bounds.size());
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(bounds.size());
         let lit = state.hovered.and_then(|i| self.windows.get(i));
         // The veil, cut away over the lit window (even-odd).
         let veil = Path::new(|b| {
@@ -216,7 +215,7 @@ impl Program<Message> for WindowPickProgram {
             &veil,
             Fill {
                 style: VEIL.into(),
-                rule: iced::widget::canvas::fill::Rule::EvenOdd,
+                rule: readshot_gpui::widget::canvas::fill::Rule::EvenOdd,
             },
         );
         if let Some(w) = lit {
@@ -259,8 +258,7 @@ const LABEL_PAD: f32 = 16.0;
 
 /// Advances of `c` in the label: a wide glyph (CJK, Hangul, emoji…)
 /// draws about one em, twice a Latin one.
-/// shortcut: a code-point estimate, not shaping; measure with iced's
-/// `Paragraph` if the workspace ever enables iced's `advanced` feature.
+/// shortcut: a code-point estimate, not shaping.
 fn label_units(c: char) -> f32 {
     if c as u32 >= 0x1100 {
         2.0
@@ -302,7 +300,10 @@ fn window_label_rect(
     hint: Rectangle,
 ) -> Rectangle {
     let (bx, by) = size_badge_origin(bounds, window, badge_w, badge_h);
-    let rect = Rectangle::new(Point::new(bx, by), iced::Size::new(badge_w, badge_h));
+    let rect = Rectangle::new(
+        Point::new(bx, by),
+        readshot_gpui::Size::new(badge_w, badge_h),
+    );
     if rect.intersects(&hint) {
         Rectangle::new(Point::new(bx, hint.y + hint.height + 6.0), rect.size())
     } else {
@@ -312,12 +313,7 @@ fn window_label_rect(
 
 /// The lit window's name in a pill at its top-left corner, inside the
 /// window when there is no room above it, never under the hint pill.
-fn draw_window_label(
-    frame: &mut Frame<Renderer>,
-    bounds: Rectangle,
-    w: &PickableWindow,
-    hint: Rectangle,
-) {
+fn draw_window_label(frame: &mut Frame, bounds: Rectangle, w: &PickableWindow, hint: Rectangle) {
     let max_w = w
         .rect
         .width
@@ -339,8 +335,8 @@ fn draw_window_label(
         content: label,
         position: Point::new(bx + 8.0, by + 4.0),
         color: DARK.t1,
-        size: iced::Pixels(11.5),
-        font: iced::Font::with_name(readshot_core::render::FONT_FAMILY),
+        size: readshot_gpui::Pixels(11.5),
+        font: readshot_gpui::Font::with_name(readshot_core::render::FONT_FAMILY),
         ..Default::default()
     });
 }
@@ -522,15 +518,21 @@ mod tests {
     /// overlap it moves below the hint band.
     #[test]
     fn the_name_pill_never_sits_under_the_hint() {
-        let bounds = Rectangle::new(Point::ORIGIN, iced::Size::new(1200.0, 800.0));
+        let bounds = Rectangle::new(Point::ORIGIN, readshot_gpui::Size::new(1200.0, 800.0));
         let hint = hint_pill_rect(bounds, window_pick_hint_segments()).1;
         // A centred dialog whose top sits just under the hint band.
-        let window = Rectangle::new(Point::new(500.0, 80.0), iced::Size::new(300.0, 200.0));
+        let window = Rectangle::new(
+            Point::new(500.0, 80.0),
+            readshot_gpui::Size::new(300.0, 200.0),
+        );
         let pill = window_label_rect(bounds, window, 120.0, 22.0, hint);
         assert!(!pill.intersects(&hint), "{pill:?} under {hint:?}");
         assert!(pill.y >= hint.y + hint.height);
         // Away from the hint it keeps its place above the window.
-        let low = Rectangle::new(Point::new(500.0, 400.0), iced::Size::new(300.0, 200.0));
+        let low = Rectangle::new(
+            Point::new(500.0, 400.0),
+            readshot_gpui::Size::new(300.0, 200.0),
+        );
         let pill = window_label_rect(bounds, low, 120.0, 22.0, hint);
         assert_eq!((pill.x, pill.y), (500.0, 400.0 - 22.0 - 6.0));
     }

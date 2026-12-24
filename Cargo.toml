@@ -24,7 +24,12 @@ image = "0.25"
 tiny-skia = "0.11"
 uuid = { version = "1", features = ["v4", "serde"] }
 chrono = { version = "0.4", features = ["serde"] }
-iced = { version = "0.14", features = ["canvas", "image", "tokio"] }
+bytes = "1"
+futures = "0.3"
+gpui = "0.3.0"
+gpui_platform = { version = "0.3.0", features = ["font-kit", "wayland", "x11", "runtime_shaders"] }
+raw-window-handle = "0.6"
+unicode-segmentation = "1"
 global-hotkey = "0.6"
 tray-icon = "0.19"
 muda = "0.15"

@@ -1,9 +1,9 @@
-//! Runtime app lifecycle events delivered outside iced.
+//! Runtime app lifecycle events delivered outside readshot-gpui.
 //!
 //! On macOS, opening an already-running `LSUIElement` app from Finder
 //! does not start a second process. Launch Services sends the running
 //! process a reopen AppleEvent instead. We queue that callback here so
-//! the iced runtime can open/focus the ready window on its next tick.
+//! the GUI runtime can open/focus the ready window on its next tick.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -95,7 +95,7 @@ mod platform {
             .ok_or(AppEventInstallError::MissingAppleEventManager)?;
 
         // SAFETY: NSAppleEventManager is a Foundation singleton. The
-        // handler registration runs during iced startup on the app
+        // handler registration runs during readshot-gpui startup on the app
         // thread, before reopen events are delivered.
         let manager: *mut AnyObject = unsafe { msg_send![manager_class, sharedAppleEventManager] };
         // SAFETY: `manager` is null or the live singleton just returned;

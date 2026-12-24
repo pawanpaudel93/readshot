@@ -89,7 +89,7 @@ pub(crate) fn visible_history_text_count(
 }
 
 /// Load + decode a PNG file off the main thread so a multi-MB Retina
-/// capture doesn't stall the iced runtime. Returns the decoded image
+/// capture doesn't stall the GUI runtime. Returns the decoded image
 /// in the same `RgbaImage` shape the capture pipeline produces.
 pub(crate) async fn load_png_async(path: PathBuf) -> Result<image::RgbaImage, image::ImageError> {
     tokio::task::spawn_blocking(move || -> Result<image::RgbaImage, image::ImageError> {

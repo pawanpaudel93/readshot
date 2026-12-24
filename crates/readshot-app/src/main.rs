@@ -1,10 +1,10 @@
 //! Readshot binary — composition root.
 //!
 //! This file is intentionally thin: it constructs the per-OS
-//! services, builds an `App`, and hands control to the iced daemon.
+//! services, builds an `App`, and hands control to the GUI daemon.
 //! All testable logic lives under `lib.rs`.
 //!
-//! The full iced runtime wiring (multi-window overlay spawning,
+//! The full readshot-gpui runtime wiring (multi-window overlay spawning,
 //! tray-icon thread, global-hotkey subscription, URL scheme handler)
 //! is the next bit of work that lands once the GUI is exercised on
 //! a real display. Until then the binary entry point is a small
@@ -26,7 +26,7 @@ use readshot_app::cli::{exit_code, parse_internal_interactive_command, Cli};
 use readshot_app::runtime;
 use readshot_app::url_scheme;
 
-fn main() -> iced::Result {
+fn main() -> readshot_gpui::Result {
     // Emoji stamps rasterize through CoreText on macOS; every
     // path that may render a stamp gets the rasterizer. Elsewhere they
     // come from an emoji font file, found on first use.
@@ -49,20 +49,21 @@ fn main() -> iced::Result {
                 output: output.clone(),
                 hide_cursor: !show_cursor,
             });
-            let result = iced::daemon(runtime::start, runtime::update, runtime::view)
+            let finish = move || {
+                if !output.exists() || output.metadata().map(|m| m.len()).unwrap_or(0) == 0 {
+                    // 64 for a cancel, 77 for missing permission, 71 for any
+                    // other failure; the parent CLI exits with the same.
+                    std::process::exit(runtime::cli_interactive_exit_code());
+                }
+            };
+            return readshot_gpui::daemon(runtime::start, runtime::update, runtime::view)
                 .title(runtime::title)
                 .subscription(runtime::subscription)
                 .theme(runtime::theme)
                 .style(runtime::style)
-                .default_font(iced::Font::DEFAULT)
                 .font(readshot_core::render::FONT_DATA)
+                .on_exit(finish)
                 .run();
-            if !output.exists() || output.metadata().map(|m| m.len()).unwrap_or(0) == 0 {
-                // 64 for a cancel, 77 for missing permission, 71 for any
-                // other failure; the parent CLI exits with the same.
-                std::process::exit(runtime::cli_interactive_exit_code());
-            }
-            return result;
         }
         Ok(None) => {}
         Err(err) => {
@@ -135,24 +136,23 @@ fn main() -> iced::Result {
 
     tracing::info!(
         target: readshot_core::log::LOG_TARGET,
-        "readshot {version} starting iced daemon",
+        "readshot {version} starting GUI daemon",
         version = env!("CARGO_PKG_VERSION"),
     );
 
-    iced::daemon(runtime::start, runtime::update, runtime::view)
+    readshot_gpui::daemon(runtime::start, runtime::update, runtime::view)
         .title(runtime::title)
         .subscription(runtime::subscription)
         .theme(runtime::theme)
-        // The style hook is what actually makes overlay windows
-        // see-through: iced uses `Style::background_color` as the
-        // wgpu surface clear color, so a transparent background lets
-        // the desktop show through. See `runtime::style`.
+        // The style hook is what makes overlay windows see-through:
+        // `Style::background_color` fills the window behind its widgets,
+        // so a transparent one lets the desktop show through. See
+        // `runtime::style`.
         .style(runtime::style)
-        // Keep product chrome native and readable: SF Pro on macOS,
-        // Segoe UI on Windows, and the platform sans on Linux. The
-        // bundled JetBrains Mono below is reserved for annotations,
-        // code blocks, and measurement badges.
-        .default_font(iced::Font::DEFAULT)
+        // Text without a font of its own is the system's: SF Pro on
+        // macOS, Segoe UI on Windows, the platform sans on Linux. The
+        // bundled JetBrains Mono is reserved for annotations, code
+        // blocks, and measurement badges.
         .font(readshot_core::render::FONT_DATA)
         .run()
 }

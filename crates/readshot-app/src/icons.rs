@@ -4,8 +4,8 @@
 //! in-app icon set. The icons are intentionally monochrome so the
 //! toolbar's active/hover state remains responsible for emphasis.
 
-use iced::widget::canvas::{self, Frame, Path, Stroke, Text as CanvasText};
-use iced::{Color, Element, Length, Point, Rectangle, Renderer, Theme};
+use readshot_gpui::widget::canvas::{self, Frame, Path, Stroke, Text as CanvasText};
+use readshot_gpui::{Color, Element, Length, Point, Rectangle, Theme};
 
 use crate::app::Message;
 
@@ -170,22 +170,21 @@ pub fn button_icon<'a>(
     .into()
 }
 
-impl canvas::Program<Message, Theme, Renderer> for IconProgram {
+impl canvas::Program<Message> for IconProgram {
     type State = ();
 
     fn draw(
         &self,
         _state: &Self::State,
-        renderer: &Renderer,
         theme: &Theme,
         bounds: Rectangle,
-        cursor: iced::mouse::Cursor,
+        cursor: readshot_gpui::mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
-        let mut frame = Frame::new(renderer, bounds.size());
+        let mut frame = Frame::new(bounds.size());
         let color = match self.button {
             Some((selected, enabled)) => {
                 // Centre the glyph in the button-sized canvas.
-                frame.translate(iced::Vector::new(
+                frame.translate(readshot_gpui::Vector::new(
                     ((bounds.width - self.size) / 2.0).max(0.0),
                     ((bounds.height - self.size) / 2.0).max(0.0),
                 ));
@@ -261,9 +260,9 @@ fn geo_path(geo: Geo) -> Path {
             }
         }),
         Geo::Circle(cx, cy, r) => Path::circle(Point::new(cx, cy), r),
-        Geo::Rect(x, y, w, h) => Path::rectangle(Point::new(x, y), iced::Size::new(w, h)),
+        Geo::Rect(x, y, w, h) => Path::rectangle(Point::new(x, y), readshot_gpui::Size::new(w, h)),
         Geo::RoundRect(x, y, w, h, r) => {
-            Path::rounded_rectangle(Point::new(x, y), iced::Size::new(w, h), r.into())
+            Path::rounded_rectangle(Point::new(x, y), readshot_gpui::Size::new(w, h), r.into())
         }
     }
 }
@@ -283,7 +282,7 @@ fn render_ops(frame: &mut Frame, ops: &[Op], color: Color) {
                 content: content.into(),
                 position: Point::new(x, y),
                 color,
-                size: iced::Pixels(size),
+                size: readshot_gpui::Pixels(size),
                 ..Default::default()
             }),
         }
@@ -975,13 +974,15 @@ fn draw_shapes(frame: &mut Frame, list: &[Shape], color: Color, size: f32) {
                     bld.close();
                 }
             }),
-            Rect(x, y, rw, rh, r) => {
-                Path::rounded_rectangle(p(x, y), iced::Size::new(rw * k, rh * k), (r * k).into())
-            }
+            Rect(x, y, rw, rh, r) => Path::rounded_rectangle(
+                p(x, y),
+                readshot_gpui::Size::new(rw * k, rh * k),
+                (r * k).into(),
+            ),
             FaintRect(x, y, rw, rh, r) => {
                 let path = Path::rounded_rectangle(
                     p(x, y),
-                    iced::Size::new(rw * k, rh * k),
+                    readshot_gpui::Size::new(rw * k, rh * k),
                     (r * k).into(),
                 );
                 let faint = Color {
@@ -996,8 +997,8 @@ fn draw_shapes(frame: &mut Frame, list: &[Shape], color: Color, size: f32) {
                 bld.arc(canvas::path::Arc {
                     center: p(cx, cy),
                     radius: r * k,
-                    start_angle: iced::Radians(a0.to_radians()),
-                    end_angle: iced::Radians(a1.to_radians()),
+                    start_angle: readshot_gpui::Radians(a0.to_radians()),
+                    end_angle: readshot_gpui::Radians(a1.to_radians()),
                 })
             }),
             Dot(x, y) => {

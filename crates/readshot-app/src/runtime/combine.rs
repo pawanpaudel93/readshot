@@ -17,8 +17,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use iced::{window, Task};
 use readshot_core::document::{Join, MAX_DOC_PIXELS, MAX_DOC_SIDE};
+use readshot_gpui::{window, Task};
 
 use super::image_menu::group_digits;
 

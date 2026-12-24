@@ -1,6 +1,6 @@
-//! iced daemon runtime.
+//! GUI daemon runtime.
 //!
-//! Wires [`crate::app::App`] to the iced 0.14 daemon API. This module
+//! Wires [`crate::app::App`] to the readshot-gpui daemon API. This module
 //! owns:
 //!
 //! * `start` — boot fn that builds the initial `App` and opens the
@@ -29,8 +29,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use global_hotkey::GlobalHotKeyEvent;
-use iced::window;
-use iced::{Color, Element, Subscription, Task, Theme};
+use readshot_gpui::window;
+use readshot_gpui::{Color, Element, Subscription, Task, Theme};
 
 use readshot_capture::CaptureRequest;
 use readshot_core::Preferences;
@@ -89,7 +89,7 @@ mod tick_ops;
 mod welcome_ops;
 mod window_ops;
 
-/// Initial URL action set from `main.rs` before `iced::daemon` starts.
+/// Initial URL action set from `main.rs` before `readshot_gpui::daemon` starts.
 /// `start()` consumes this and feeds an extra `TickMsg::UrlAction`
 /// task on boot, before the welcome window even has time to paint.
 static INITIAL_URL_ACTION: OnceLock<Mutex<Option<UrlAction>>> = OnceLock::new();
@@ -114,7 +114,7 @@ pub(crate) fn readshot_theme_for(mode: ThemeMode) -> Theme {
     cell.get_or_init(|| {
         Theme::custom(
             name,
-            iced::theme::Palette {
+            readshot_gpui::theme::Palette {
                 background: p.bg,
                 text: p.t1,
                 primary: p.acc,
@@ -128,9 +128,9 @@ pub(crate) fn readshot_theme_for(mode: ThemeMode) -> Theme {
 }
 
 /// Palette for a style closure. Light only for the light Readshot theme;
-/// every other theme (overlay, iced built-ins) reads dark.
+/// every other theme (overlay, readshot-gpui built-ins) reads dark.
 pub(crate) fn palette_for(theme: &Theme) -> &'static Palette {
-    use iced::theme::Base; // `name()` is a `Base` trait method
+    use readshot_gpui::theme::Base; // `name()` is a `Base` trait method
     if theme.name() == LIGHT_THEME_NAME {
         &LIGHT
     } else {
@@ -162,7 +162,7 @@ pub(crate) fn theme_poll_needed(state: &App) -> bool {
 }
 
 /// Whether the app reads the OS appearance itself (`os_theme_mode`, the
-/// 1 Hz poll). Only macOS can. Elsewhere iced is the source:
+/// 1 Hz poll). Only macOS can. Elsewhere GPUI is the source:
 /// `SystemThemeChanged` carries the desktop portal's colour scheme on
 /// Linux and the theme each new window reads from the system on Windows,
 /// so nothing may overwrite it with `os_theme_mode`'s fixed Dark.
@@ -201,7 +201,7 @@ pub struct CliInteractiveRequest {
     pub hide_cursor: bool,
 }
 
-/// Stash a parsed URL scheme action so the iced runtime sees it when
+/// Stash a parsed URL scheme action so the GUI runtime sees it when
 /// it boots. Call this from `main.rs` before the daemon takes over.
 /// On macOS, true URL-event delivery via NSAppleEventManager isn't
 /// hooked up here — Phase D part 2. argv-based delivery (e.g.
@@ -381,7 +381,7 @@ use crate::permissions::default_provider;
 use crate::welcome::WelcomeState;
 
 /// Bootstrap: build the App, open the welcome window, and return
-/// both to iced. The window-open `Task` resolves to a window id
+/// both to readshot-gpui. The window-open `Task` resolves to a window id
 /// which we slot into [`App::windows`] so subsequent `view` calls
 /// can dispatch to the correct widget tree.
 pub fn start() -> (App, Task<Message>) {
@@ -491,7 +491,7 @@ pub fn start() -> (App, Task<Message>) {
     // instead of popping a window in the user's face.
     let initial_url_action = take_initial_url_action();
     let mut tasks: Vec<Task<Message>> =
-        vec![iced::system::theme().map(|a| Message::Tick(TickMsg::SystemThemeChanged(a)))];
+        vec![readshot_gpui::system::theme().map(|a| Message::Tick(TickMsg::SystemThemeChanged(a)))];
     let needs_welcome_window = needs_welcome_window_on_boot(
         app.welcome,
         initial_url_action.is_some(),
@@ -555,28 +555,31 @@ const OVERLAY_THEME_NAME: &str = "readshot-overlay-transparent";
 /// `name()` is `OVERLAY_THEME_NAME` so `style` can identify them
 /// and return a transparent base style. The palette colors don't
 /// matter for the canvas-only overlay view, so we copy `Theme::Dark`
-/// to avoid widget surprises if iced ever consults them.
+/// to avoid widget surprises if readshot-gpui ever consults them.
 pub fn theme(state: &App, id: window::Id) -> Theme {
     let kind = state.windows.kind(id);
     if matches!(
         kind,
         Some(WindowKind::Overlay) | Some(WindowKind::ScrollRegion) | Some(WindowKind::ScrollHud)
     ) {
-        return Theme::custom(OVERLAY_THEME_NAME.to_string(), iced::theme::Palette::DARK);
+        return Theme::custom(
+            OVERLAY_THEME_NAME.to_string(),
+            readshot_gpui::theme::Palette::DARK,
+        );
     }
     readshot_theme_for(theme_mode_for(kind, state.theme_mode))
 }
 
-/// Per-window appearance. iced's wgpu surface uses
-/// `style.background_color` as the *clear* color, so a transparent
+/// Per-window appearance. The window is first filled with
+/// `style.background_color`, so a transparent
 /// background here is what actually lets the desktop show through
 /// the overlay window. For non-overlay windows we delegate to the
 /// theme's normal `Base::base()` so welcome/editor render with their
 /// usual dark background.
-pub fn style(_state: &App, theme: &Theme) -> iced::theme::Style {
-    use iced::theme::Base;
+pub fn style(_state: &App, theme: &Theme) -> readshot_gpui::theme::Style {
+    use readshot_gpui::theme::Base;
     if theme.name() == OVERLAY_THEME_NAME {
-        iced::theme::Style {
+        readshot_gpui::theme::Style {
             background_color: Color::TRANSPARENT,
             text_color: DARK.t1,
         }
@@ -608,7 +611,7 @@ pub fn subscription(state: &App) -> Subscription<Message> {
     // `show_or_focus_welcome` end up calling `gain_focus` on dead
     // windows (silent no-op) instead of opening a fresh one.
     subs.push(window::close_events().map(|a| Message::Window(WindowMsg::Closed(a))));
-    // The editor window opts out of iced's auto-close
+    // The editor window opts out of readshot-gpui's auto-close
     // (`exit_on_close_request: false`) so an OS close (red X / ⌘W) can
     // be routed through the unsaved-work confirmation. Every other
     // window auto-closes and only needs `close_events`; this handler
@@ -620,9 +623,11 @@ pub fn subscription(state: &App) -> Subscription<Message> {
 /// The appearance poll, the permission poll and the OS-event drains
 /// (hotkeys, tray, `readshot://` URLs, reopen).
 fn background_subscriptions(state: &App, subs: &mut Vec<Subscription<Message>>) {
-    subs.push(iced::system::theme_changes().map(|a| Message::Tick(TickMsg::SystemThemeChanged(a))));
-    // iced pins each open window's appearance to its theme, so winit
-    // suppresses theme-change events for those windows; poll the OS too.
+    subs.push(
+        readshot_gpui::system::theme_changes()
+            .map(|a| Message::Tick(TickMsg::SystemThemeChanged(a))),
+    );
+    // GPUI only reports a change through an open window; poll the OS too.
     // The handler is idempotent, so identical repeats are free.
     // The map closure runs on the tokio executor, where `os_theme_mode`
     // (main-thread only) would always read Dark, so emit a bare tick and
@@ -631,7 +636,8 @@ fn background_subscriptions(state: &App, subs: &mut Vec<Subscription<Message>>) 
     // and only where the app can read the OS itself (`READS_OS_THEME`).
     if theme_poll_active(state) {
         subs.push(
-            iced::time::every(Duration::from_secs(1)).map(|_| Message::Tick(TickMsg::ThemePoll)),
+            readshot_gpui::time::every(Duration::from_secs(1))
+                .map(|_| Message::Tick(TickMsg::ThemePoll)),
         );
     }
     if state.welcome.should_show() {
@@ -639,14 +645,14 @@ fn background_subscriptions(state: &App, subs: &mut Vec<Subscription<Message>>) 
         // CPU. The TCC db is already cached in-process so each poll
         // is essentially a no-op syscall.
         subs.push(
-            iced::time::every(Duration::from_millis(500))
+            readshot_gpui::time::every(Duration::from_millis(500))
                 .map(|_| Message::App(AppMsg::PermissionPollTick)),
         );
     }
     // These four drains poll OS-event sources (crossbeam channels /
     // AppKit-fed queues) that have no async wakeup, so they run on a
-    // timer for the whole app lifetime. Every tick is an iced message,
-    // and iced redraws *every* open window on any message — so while an
+    // timer for the whole app lifetime. Every tick is a GUI message,
+    // and readshot-gpui redraws *every* open window on any message — so while an
     // editor window is open these timers repaint it at their combined
     // rate even when nothing changed. They're kept deliberately slow:
     // the canvas geometry cache already makes those redraws cheap (no
@@ -659,14 +665,16 @@ fn background_subscriptions(state: &App, subs: &mut Vec<Subscription<Message>>) 
         // handler. Latency from keypress to capture stays well under the
         // threshold where a global hotkey feels laggy.
         subs.push(
-            iced::time::every(Duration::from_millis(250)).map(|_| Message::Tick(TickMsg::Hotkey)),
+            readshot_gpui::time::every(Duration::from_millis(250))
+                .map(|_| Message::Tick(TickMsg::Hotkey)),
         );
     }
     if state.tray.is_some() {
         // 250 ms is fine for tray clicks — humans can't tell the
         // difference between a 100 ms and 250 ms tray menu response.
         subs.push(
-            iced::time::every(Duration::from_millis(250)).map(|_| Message::Tick(TickMsg::Tray)),
+            readshot_gpui::time::every(Duration::from_millis(250))
+                .map(|_| Message::Tick(TickMsg::Tray)),
         );
     }
     {
@@ -674,13 +682,14 @@ fn background_subscriptions(state: &App, subs: &mut Vec<Subscription<Message>>) 
         // while the app is already running; on Windows and Linux a
         // second launch leaves a request file (`single_instance`), read
         // on the reopen tick. Either way they are queued, and these
-        // ticks drain them back into iced. Both are rare, external,
+        // ticks drain them back into readshot-gpui. Both are rare, external,
         // user-initiated events, so a slower poll costs nothing.
         subs.push(
-            iced::time::every(Duration::from_millis(500)).map(|_| Message::Tick(TickMsg::Url)),
+            readshot_gpui::time::every(Duration::from_millis(500))
+                .map(|_| Message::Tick(TickMsg::Url)),
         );
         subs.push(
-            iced::time::every(Duration::from_millis(500))
+            readshot_gpui::time::every(Duration::from_millis(500))
                 .map(|_| Message::Tick(TickMsg::AppReopen)),
         );
     }
@@ -695,7 +704,7 @@ fn capture_subscriptions(state: &App, subs: &mut Vec<Subscription<Message>>) {
         // (the tick handler bails out if a capture is still in
         // flight) so a slow backend can't pile up requests.
         subs.push(
-            iced::time::every(Duration::from_millis(SCROLL_FRAME_INTERVAL_MS))
+            readshot_gpui::time::every(Duration::from_millis(SCROLL_FRAME_INTERVAL_MS))
                 .map(|_| Message::Scroll(ScrollMsg::Tick)),
         );
         // Esc anywhere ends the session (same as the Stop button);
@@ -706,14 +715,14 @@ fn capture_subscriptions(state: &App, subs: &mut Vec<Subscription<Message>>) {
         // ⇧esc would confirm a discard). Subscriptions take plain fns, so
         // there is one per combination.
         fn listen<const PLAIN: bool, const SHIFT: bool>(
-            event: iced::Event,
-            _status: iced::event::Status,
-            _window: iced::window::Id,
+            event: readshot_gpui::Event,
+            _status: readshot_gpui::event::Status,
+            _window: readshot_gpui::window::Id,
         ) -> Option<Message> {
             let (key, modifiers) = key_press(event)?;
             scroll_key_message_beside_globals(&key, modifiers, PLAIN, SHIFT)
         }
-        subs.push(iced::event::listen_with(
+        subs.push(readshot_gpui::event::listen_with(
             match scroll_escape_globals(state) {
                 (false, false) => listen::<false, false>,
                 (true, false) => listen::<true, false>,
@@ -723,21 +732,23 @@ fn capture_subscriptions(state: &App, subs: &mut Vec<Subscription<Message>>) {
         ));
     }
     if !state.overlay_displays.is_empty() || state.scroll_session.is_some() {
-        // Global Shift watcher — iced 0.14 does not reliably route
+        // Global Shift watcher — readshot-gpui does not reliably route
         // modifier changes into canvas widgets, so the overlay's "hold Shift =
         // square" constraint relies on this subscription forwarding
         // the modifier state into App.overlay_shift_held.
-        subs.push(iced::event::listen_with(|event, _status, _window| {
-            use iced::keyboard::Event as KbEvent;
-            match event {
-                iced::Event::Keyboard(KbEvent::KeyPressed { modifiers, .. })
-                | iced::Event::Keyboard(KbEvent::KeyReleased { modifiers, .. })
-                | iced::Event::Keyboard(KbEvent::ModifiersChanged(modifiers)) => Some(
-                    Message::Capture(CaptureMsg::OverlayShiftChanged(modifiers.shift())),
-                ),
-                _ => None,
-            }
-        }));
+        subs.push(readshot_gpui::event::listen_with(
+            |event, _status, _window| {
+                use readshot_gpui::keyboard::Event as KbEvent;
+                match event {
+                    readshot_gpui::Event::Keyboard(KbEvent::KeyPressed { modifiers, .. })
+                    | readshot_gpui::Event::Keyboard(KbEvent::KeyReleased { modifiers, .. })
+                    | readshot_gpui::Event::Keyboard(KbEvent::ModifiersChanged(modifiers)) => Some(
+                        Message::Capture(CaptureMsg::OverlayShiftChanged(modifiers.shift())),
+                    ),
+                    _ => None,
+                }
+            },
+        ));
     }
 }
 
@@ -753,7 +764,7 @@ fn editor_subscriptions(state: &App, subs: &mut Vec<Subscription<Message>>) {
         // Only runs while there's actually something to dismiss so
         // the editor doesn't burn CPU on idle windows.
         subs.push(
-            iced::time::every(Duration::from_millis(1000))
+            readshot_gpui::time::every(Duration::from_millis(1000))
                 .map(|_| Message::Editor(EditorMsg::StatusTick)),
         );
     }
@@ -771,66 +782,72 @@ fn editor_subscriptions(state: &App, subs: &mut Vec<Subscription<Message>>) {
         // Pulses the recognizing skeleton. Never under Reduce Motion,
         // where the skeleton is static.
         subs.push(
-            iced::time::every(Duration::from_millis(80))
+            readshot_gpui::time::every(Duration::from_millis(80))
                 .map(|_| Message::Window(WindowMsg::EditorPanelTick)),
         );
     }
     if state.editor.is_some() {
         // Keyboard sub: ⌘Z / Ctrl+Z = Undo, ⇧⌘Z / Ctrl+Shift+Z = Redo,
-        // ⌘S / Ctrl+S = Save. Iced 0.14's `event::listen_with` is the
+        // ⌘S / Ctrl+S = Save. readshot-gpui's `event::listen_with` is the
         // window-agnostic event tap; we filter to KeyPressed events
         // and only react when the editor window is the focused one
         // (the canvas captures Escape; Esc is always a cancel, never
         // Discard, which is ⌘W). `editor_key_press` drops auto-repeats
         // of all but navigation, step and undo keys, so a held ⌘W never
         // discards.
-        subs.push(iced::event::listen_with(editor_event_message));
-        // Global Shift watcher for the editor — iced 0.14 doesn't reliably route
+        subs.push(readshot_gpui::event::listen_with(editor_event_message));
+        // Global Shift watcher for the editor — readshot-gpui doesn't reliably route
         // modifier changes into canvas widgets, so the editor canvas's
         // "hold Shift = constrain" relies on this forwarding modifier
         // state into App.editor_shift_held (mirrors the overlay watcher).
-        subs.push(iced::event::listen_with(|event, _status, _window| {
-            use iced::keyboard::Event as KbEvent;
-            match event {
-                iced::Event::Keyboard(KbEvent::KeyPressed { modifiers, .. })
-                | iced::Event::Keyboard(KbEvent::KeyReleased { modifiers, .. })
-                | iced::Event::Keyboard(KbEvent::ModifiersChanged(modifiers)) => Some(
-                    Message::Window(WindowMsg::EditorShiftChanged(modifiers.shift())),
-                ),
-                _ => None,
-            }
-        }));
+        subs.push(readshot_gpui::event::listen_with(
+            |event, _status, _window| {
+                use readshot_gpui::keyboard::Event as KbEvent;
+                match event {
+                    readshot_gpui::Event::Keyboard(KbEvent::KeyPressed { modifiers, .. })
+                    | readshot_gpui::Event::Keyboard(KbEvent::KeyReleased { modifiers, .. })
+                    | readshot_gpui::Event::Keyboard(KbEvent::ModifiersChanged(modifiers)) => Some(
+                        Message::Window(WindowMsg::EditorShiftChanged(modifiers.shift())),
+                    ),
+                    _ => None,
+                }
+            },
+        ));
         // Left-button state: a slider cancelled while held ignores its
         // ticks until release; one previewed by keys or Ctrl+wheel does not.
         // Focus loss of the window a press began in clears it (its
         // release may go elsewhere or never come).
-        subs.push(iced::event::listen_with(|event, _status, window| {
-            use iced::mouse::{Button, Event as MouseEvent};
-            match event {
-                iced::Event::Mouse(MouseEvent::ButtonPressed(Button::Left)) => Some(
-                    Message::Window(WindowMsg::EditorPointerButton(true, Some(window))),
-                ),
-                iced::Event::Mouse(MouseEvent::ButtonReleased(Button::Left)) => Some(
-                    Message::Window(WindowMsg::EditorPointerButton(false, Some(window))),
-                ),
-                iced::Event::Window(iced::window::Event::Unfocused) => Some(Message::Window(
-                    WindowMsg::EditorPointerWindowUnfocused(window),
-                )),
-                _ => None,
-            }
-        }));
+        subs.push(readshot_gpui::event::listen_with(
+            |event, _status, window| {
+                use readshot_gpui::mouse::{Button, Event as MouseEvent};
+                match event {
+                    readshot_gpui::Event::Mouse(MouseEvent::ButtonPressed(Button::Left)) => Some(
+                        Message::Window(WindowMsg::EditorPointerButton(true, Some(window))),
+                    ),
+                    readshot_gpui::Event::Mouse(MouseEvent::ButtonReleased(Button::Left)) => Some(
+                        Message::Window(WindowMsg::EditorPointerButton(false, Some(window))),
+                    ),
+                    readshot_gpui::Event::Window(readshot_gpui::window::Event::Unfocused) => Some(
+                        Message::Window(WindowMsg::EditorPointerWindowUnfocused(window)),
+                    ),
+                    _ => None,
+                }
+            },
+        ));
         // Command state for ⌘-click multi-select in the Text panel.
-        subs.push(iced::event::listen_with(|event, _status, _window| {
-            use iced::keyboard::Event as KbEvent;
-            match event {
-                iced::Event::Keyboard(KbEvent::KeyPressed { modifiers, .. })
-                | iced::Event::Keyboard(KbEvent::KeyReleased { modifiers, .. })
-                | iced::Event::Keyboard(KbEvent::ModifiersChanged(modifiers)) => Some(
-                    Message::Window(WindowMsg::EditorCommandChanged(modifiers.command())),
-                ),
-                _ => None,
-            }
-        }));
+        subs.push(readshot_gpui::event::listen_with(
+            |event, _status, _window| {
+                use readshot_gpui::keyboard::Event as KbEvent;
+                match event {
+                    readshot_gpui::Event::Keyboard(KbEvent::KeyPressed { modifiers, .. })
+                    | readshot_gpui::Event::Keyboard(KbEvent::KeyReleased { modifiers, .. })
+                    | readshot_gpui::Event::Keyboard(KbEvent::ModifiersChanged(modifiers)) => Some(
+                        Message::Window(WindowMsg::EditorCommandChanged(modifiers.command())),
+                    ),
+                    _ => None,
+                }
+            },
+        ));
     }
 }
 
@@ -838,73 +855,83 @@ fn editor_subscriptions(state: &App, subs: &mut Vec<Subscription<Message>>) {
 /// Settings, pin and Welcome windows' key maps.
 fn window_key_subscriptions(state: &App, subs: &mut Vec<Subscription<Message>>) {
     if state.settings_mode.is_recording_hotkey() {
-        subs.push(iced::event::listen_with(|event, _status, _window| {
-            let (key, modifiers) = key_press(event)?;
-            if shortcut_cancelled_by_keypress(&key, modifiers) {
-                return Some(Message::Settings(SettingsMsg::HotkeyRecordingCancelled));
-            }
-            // Ignore bare modifier presses: the user is mid-chord,
-            // holding Cmd/Ctrl/Shift before the real key. Reporting
-            // those as invalid is what made recording feel stuck.
-            if is_modifier_key(&key) {
-                return None;
-            }
-            Some(
-                shortcut_string_from_keypress(&key, modifiers)
-                    .map(|a| Message::Settings(SettingsMsg::HotkeyRecorded(a)))
-                    .unwrap_or(Message::Settings(SettingsMsg::HotkeyRecordingInvalid)),
-            )
-        }));
+        subs.push(readshot_gpui::event::listen_with(
+            |event, _status, _window| {
+                let (key, modifiers) = key_press(event)?;
+                if shortcut_cancelled_by_keypress(&key, modifiers) {
+                    return Some(Message::Settings(SettingsMsg::HotkeyRecordingCancelled));
+                }
+                // Ignore bare modifier presses: the user is mid-chord,
+                // holding Cmd/Ctrl/Shift before the real key. Reporting
+                // those as invalid is what made recording feel stuck.
+                if is_modifier_key(&key) {
+                    return None;
+                }
+                Some(
+                    shortcut_string_from_keypress(&key, modifiers)
+                        .map(|a| Message::Settings(SettingsMsg::HotkeyRecorded(a)))
+                        .unwrap_or(Message::Settings(SettingsMsg::HotkeyRecordingInvalid)),
+                )
+            },
+        ));
     } else {
-        subs.push(iced::event::listen_with(|event, _status, _window| {
-            let (key, modifiers) = key_press(event)?;
-            app_window_shortcut_message(key, modifiers)
-        }));
+        subs.push(readshot_gpui::event::listen_with(
+            |event, _status, _window| {
+                let (key, modifiers) = key_press(event)?;
+                app_window_shortcut_message(key, modifiers)
+            },
+        ));
     }
     if state.history_window_id.is_some() {
-        subs.push(iced::event::listen_with(history_event_message));
+        subs.push(readshot_gpui::event::listen_with(history_event_message));
     }
     if state.settings_window_id.is_some() && !state.settings_mode.is_recording_hotkey() {
         // Settings is pointer-only (togglers, pick-lists, buttons), none
-        // of which iced 0.14 can focus. Tap keys and route them to the
+        // of which readshot-gpui can focus. Tap keys and route them to the
         // settings handler, which validates the window id. The filename
         // text_input keeps plain typing because every shortcut is
         // ⌘-prefixed (Esc aside). See `settings_key_action`.
-        subs.push(iced::event::listen_with(|event, status, window| {
-            let (key, modifiers) = key_press(event)?;
-            Some(Message::Settings(SettingsMsg::KeyPressed {
-                window,
-                key,
-                modifiers,
-                captured: status == iced::event::Status::Captured,
-            }))
-        }));
+        subs.push(readshot_gpui::event::listen_with(
+            |event, status, window| {
+                let (key, modifiers) = key_press(event)?;
+                Some(Message::Settings(SettingsMsg::KeyPressed {
+                    window,
+                    key,
+                    modifiers,
+                    captured: status == readshot_gpui::event::Status::Captured,
+                }))
+            },
+        ));
     }
     if !state.pins.is_empty() {
         // Pins are borderless, always-on-top thumbnails whose only
         // chrome is pointer-driven; give the focused pin a keyboard map
         // (close / lock / opacity / move). See `pin_key_action`.
-        subs.push(iced::event::listen_with(|event, _status, window| {
-            let (key, modifiers) = key_press(event)?;
-            Some(Message::Editor(EditorMsg::Pin(PinMsg::KeyPressed {
-                window,
-                key,
-                modifiers,
-            })))
-        }));
+        subs.push(readshot_gpui::event::listen_with(
+            |event, _status, window| {
+                let (key, modifiers) = key_press(event)?;
+                Some(Message::Editor(EditorMsg::Pin(PinMsg::KeyPressed {
+                    window,
+                    key,
+                    modifiers,
+                })))
+            },
+        ));
     }
     if state.windows.kinds().any(|k| k == WindowKind::Welcome) {
         // Bind Enter to the welcome card's primary action so the
         // permission / capture flow is operable without the mouse.
         // See `welcome_key_message`.
-        subs.push(iced::event::listen_with(|event, _status, window| {
-            let (key, modifiers) = key_press(event)?;
-            Some(Message::Welcome(WelcomeMsg::KeyPressed {
-                window,
-                key,
-                modifiers,
-            }))
-        }));
+        subs.push(readshot_gpui::event::listen_with(
+            |event, _status, window| {
+                let (key, modifiers) = key_press(event)?;
+                Some(Message::Welcome(WelcomeMsg::KeyPressed {
+                    window,
+                    key,
+                    modifiers,
+                }))
+            },
+        ));
     }
 }
 
@@ -912,14 +939,14 @@ fn window_key_subscriptions(state: &App, subs: &mut Vec<Subscription<Message>>) 
 /// as `editor_key_press` passes them (a held ⌘W never discards; a held ⌘Z
 /// or `]` still repeats).
 pub(crate) fn editor_event_message(
-    event: iced::Event,
-    status: iced::event::Status,
-    window: iced::window::Id,
+    event: readshot_gpui::Event,
+    status: readshot_gpui::event::Status,
+    window: readshot_gpui::window::Id,
 ) -> Option<Message> {
-    if let iced::Event::Window(iced::window::Event::Rescaled(scale)) = event {
+    if let readshot_gpui::Event::Window(readshot_gpui::window::Event::Rescaled(scale)) = event {
         return Some(Message::Window(WindowMsg::Rescaled(window, scale)));
     }
-    if let iced::Event::Window(iced::window::Event::Resized(size)) = event {
+    if let readshot_gpui::Event::Window(readshot_gpui::window::Event::Resized(size)) = event {
         return Some(Message::Window(WindowMsg::EditorWindowResized(
             window, size.width,
         )));
@@ -929,23 +956,23 @@ pub(crate) fn editor_event_message(
         window,
         key,
         modifiers,
-        status_ignored: status == iced::event::Status::Ignored,
+        status_ignored: status == readshot_gpui::event::Status::Ignored,
     }))
 }
 
 /// The History window's key listener: `history_key_message` for a key
 /// press `key_press` passes (an auto-repeat of ⇧⌘⌫ or ⌦ never confirms).
 pub(crate) fn history_event_message(
-    event: iced::Event,
-    status: iced::event::Status,
-    window: iced::window::Id,
+    event: readshot_gpui::Event,
+    status: readshot_gpui::event::Status,
+    window: readshot_gpui::window::Id,
 ) -> Option<Message> {
     let (key, modifiers) = key_press(event)?;
     history_key_message(
         window,
         &key,
         modifiers,
-        status == iced::event::Status::Ignored,
+        status == readshot_gpui::event::Status::Ignored,
     )
 }
 
@@ -953,12 +980,12 @@ pub(crate) fn history_event_message(
 /// is false when a widget (the search field) already handled the event;
 /// the copy / delete chords then stay with the field.
 pub(crate) fn history_key_message(
-    window: iced::window::Id,
-    key: &iced::keyboard::Key,
-    modifiers: iced::keyboard::Modifiers,
+    window: readshot_gpui::window::Id,
+    key: &readshot_gpui::keyboard::Key,
+    modifiers: readshot_gpui::keyboard::Modifiers,
     status_ignored: bool,
 ) -> Option<Message> {
-    use iced::keyboard::{key::Named, Key};
+    use readshot_gpui::keyboard::{key::Named, Key};
     let action = |a| Some(Message::History(HistoryMsg::KeyboardShortcut(window, a)));
     // A focused search field captures ⌘C and ⌫/⌦ even when it has nothing
     // to copy or delete. Subscriptions cannot see app state, so captured
@@ -1052,10 +1079,10 @@ pub(crate) fn history_key_message(
 /// History's Copy Visible Text chord: ⌥⇧⌘C on macOS, Ctrl+Shift+A
 /// elsewhere.
 pub(crate) fn history_copy_visible_chord(
-    key: &iced::keyboard::Key,
-    m: iced::keyboard::Modifiers,
+    key: &readshot_gpui::keyboard::Key,
+    m: readshot_gpui::keyboard::Modifiers,
 ) -> bool {
-    let iced::keyboard::Key::Character(c) = key else {
+    let readshot_gpui::keyboard::Key::Character(c) = key else {
         return false;
     };
     if cfg!(target_os = "macos") {
@@ -1066,10 +1093,10 @@ pub(crate) fn history_copy_visible_chord(
 }
 
 fn app_window_shortcut_message(
-    key: iced::keyboard::Key,
-    modifiers: iced::keyboard::Modifiers,
+    key: readshot_gpui::keyboard::Key,
+    modifiers: readshot_gpui::keyboard::Modifiers,
 ) -> Option<Message> {
-    use iced::keyboard::Key;
+    use readshot_gpui::keyboard::Key;
 
     if !modifiers.command()
         || modifiers.shift()
@@ -1088,7 +1115,7 @@ fn app_window_shortcut_message(
 }
 
 /// Top-level update fn. Delegates testable transitions to
-/// [`App::update_sync`] and adds the iced-only async branches. After
+/// [`App::update_sync`] and adds the GUI-only async branches. After
 /// every message the editor's off-thread document work is started
 /// (`compose_jobs::after_update`).
 pub fn update(state: &mut App, message: Message) -> Task<Message> {
@@ -1517,9 +1544,9 @@ fn persist_history_task(
     preferences: Preferences,
     editor_session: Option<u64>,
 ) -> Task<Message> {
-    Task::stream(iced::stream::channel(
+    Task::stream(readshot_gpui::stream::channel(
         4,
-        move |output: iced::futures::channel::mpsc::Sender<Message>| {
+        move |output: readshot_gpui::futures::channel::mpsc::Sender<Message>| {
             persist_history(
                 coord,
                 img,
@@ -1556,9 +1583,9 @@ async fn persist_history(
     policy: readshot_core::HistoryRetention,
     preferences: Preferences,
     editor_session: Option<u64>,
-    mut output: iced::futures::channel::mpsc::Sender<Message>,
+    mut output: readshot_gpui::futures::channel::mpsc::Sender<Message>,
 ) {
-    use iced::futures::SinkExt;
+    use readshot_gpui::futures::SinkExt;
     if matches!(policy, readshot_core::HistoryRetention::Off) {
         return;
     }
@@ -1626,7 +1653,7 @@ async fn persist_history(
             true
         }
     };
-    let (doc, saved) = iced::futures::future::join(ocr, save).await;
+    let (doc, saved) = readshot_gpui::futures::future::join(ocr, save).await;
     if !saved {
         return;
     }
@@ -1805,11 +1832,11 @@ where
     filename
 }
 
-/// Move an owned image's buffer into an iced handle without cloning
+/// Move an owned image's buffer into a GUI handle without cloning
 /// the (multi-megabyte) pixel buffer.
-fn rgba_handle(img: image::RgbaImage) -> iced::widget::image::Handle {
+fn rgba_handle(img: image::RgbaImage) -> readshot_gpui::widget::image::Handle {
     let (w, h) = (img.width(), img.height());
-    iced::widget::image::Handle::from_rgba(w, h, img.into_raw())
+    readshot_gpui::widget::image::Handle::from_rgba(w, h, img.into_raw())
 }
 
 /// Load the history list on a blocking thread. `FsHistoryStore::list`

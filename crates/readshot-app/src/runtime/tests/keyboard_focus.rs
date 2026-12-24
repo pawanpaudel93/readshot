@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::editor::{EditorPopover, FocusItem, FocusZone, KeyFocus, PanelTab};
-use iced::keyboard::{key::Named, Key, Modifiers};
+use readshot_gpui::keyboard::{key::Named, Key, Modifiers};
 
 fn mods(cmd: bool, shift: bool, alt: bool, ctrl: bool) -> Modifiers {
     let mut m = if cmd {
@@ -34,16 +34,16 @@ fn named(n: Named) -> Key {
 }
 
 /// A focused editor window in `app`.
-fn editor_app(ed: crate::editor::EditorSession) -> (App, iced::window::Id) {
+fn editor_app(ed: crate::editor::EditorSession) -> (App, readshot_gpui::window::Id) {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     let mut ed = ed;
     ed.window_id = Some(id);
     app.editor = Some(ed);
     (app, id)
 }
 
-fn press(app: &mut App, id: iced::window::Id, key: Key, m: Modifiers) {
+fn press(app: &mut App, id: readshot_gpui::window::Id, key: Key, m: Modifiers) {
     let _ = update(
         app,
         Message::Editor(EditorMsg::KeyPressed {
@@ -56,7 +56,7 @@ fn press(app: &mut App, id: iced::window::Id, key: Key, m: Modifiers) {
 }
 
 /// A key a focused text field took (status captured).
-fn press_captured(app: &mut App, id: iced::window::Id, key: Key, m: Modifiers) {
+fn press_captured(app: &mut App, id: readshot_gpui::window::Id, key: Key, m: Modifiers) {
     let _ = update(
         app,
         Message::Editor(EditorMsg::KeyPressed {
@@ -610,7 +610,7 @@ fn the_beautify_tab_is_operable_from_the_keyboard() {
 fn text_lines_are_selected_copied_and_redacted_from_the_keyboard() {
     let mut app = build_app_with_positions(Arc::new(FakePermissions::granted()));
     ready_editor(&mut app);
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     app.editor.as_mut().unwrap().window_id = Some(id);
     press(&mut app, id, ch("t"), editor_alt_modifiers());
     while focus(&app) != at(FocusZone::Panel, FocusItem::TextLines) {
@@ -654,7 +654,7 @@ fn tab_walks_the_annotations_on_the_canvas() {
     assert_eq!(cycle_selection_index(3, Some(2), 1), Some(0));
     assert_eq!(cycle_selection_index(3, Some(0), -1), Some(2));
     let mut app = two_rects_first_selected();
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     app.editor.as_mut().unwrap().window_id = Some(id);
     press(&mut app, id, named(Named::Tab), plain());
     assert_eq!(
@@ -728,7 +728,7 @@ fn a_keyboard_crop_keeps_the_chosen_aspect() {
 #[test]
 fn alt_arrows_move_only_the_magnifier_bubble() {
     let mut app = magnifier_app(true);
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     app.editor.as_mut().unwrap().window_id = Some(id);
     let (source, radius, bubble) = magnifier_parts(&app);
     press(
@@ -835,7 +835,7 @@ fn second_level_chords_avoid_ctrl_alt_off_macos() {
 #[test]
 fn tab_leaves_the_color_popover_without_touching_the_selection() {
     let mut app = two_rects_first_selected();
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     app.editor.as_mut().unwrap().window_id = Some(id);
     press(&mut app, id, named(Named::F6), plain());
     let color = focus(&app);
@@ -937,7 +937,7 @@ fn beautify_shown(app: &mut App) {
     assert!(beautify_hex_on_screen(app));
 }
 
-/// With the Beautify hex field on screen, a canvas Tab first asks iced
+/// With the Beautify hex field on screen, a canvas Tab first asks readshot-gpui
 /// whether that field has the caret; only the answer moves the selection.
 #[test]
 fn a_canvas_tab_checks_the_beautify_hex_field_first() {
@@ -988,7 +988,7 @@ fn a_canvas_tab_checks_the_beautify_hex_field_first() {
 #[test]
 fn tab_applies_a_typed_hex_and_esc_still_cancels() {
     let red = Rgba::from_hex("#FF0000").unwrap();
-    let open_color = |app: &mut App, id: iced::window::Id| {
+    let open_color = |app: &mut App, id: readshot_gpui::window::Id| {
         press(app, id, ch("r"), plain());
         press(app, id, named(Named::F6), plain());
         press(app, id, named(Named::Enter), plain());
@@ -1048,12 +1048,12 @@ fn first_rect_y(app: &App) -> f32 {
 /// belong to the field: they never undo or nudge the document under it.
 #[test]
 fn undo_and_up_down_in_a_hex_field_leave_the_document_alone() {
-    let down = iced::keyboard::Key::Named(iced::keyboard::key::Named::ArrowDown);
-    let z = iced::keyboard::Key::Character("z".into());
+    let down = readshot_gpui::keyboard::Key::Named(readshot_gpui::keyboard::key::Named::ArrowDown);
+    let z = readshot_gpui::keyboard::Key::Character("z".into());
 
     // A typed Beautify hex draft.
     let mut app = two_rects_first_selected();
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     app.editor.as_mut().unwrap().window_id = Some(id);
     let depth = app.editor.as_ref().unwrap().model.undo_depth();
     let _ = update(
@@ -1072,7 +1072,7 @@ fn undo_and_up_down_in_a_hex_field_leave_the_document_alone() {
     let _ = update(&mut app, key_press(id, down.clone(), false));
     assert_eq!(first_rect_y(&app), 0.0, "not nudged under the popover");
 
-    // The Beautify field on screen, nothing typed: iced is asked first.
+    // The Beautify field on screen, nothing typed: readshot-gpui is asked first.
     let mut app = two_rects_first_selected();
     app.editor.as_mut().unwrap().window_id = Some(id);
     beautify_shown(&mut app);
@@ -1127,7 +1127,7 @@ fn undo_and_up_down_in_a_hex_field_leave_the_document_alone() {
 #[test]
 fn keys_after_a_field_checked_undo_wait_their_turn() {
     let mut app = two_rects_first_selected();
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     app.editor.as_mut().unwrap().window_id = Some(id);
     beautify_shown(&mut app);
     let count = |app: &App| app.editor.as_ref().unwrap().model.annotations().len();
@@ -1156,7 +1156,7 @@ fn keys_after_a_field_checked_undo_wait_their_turn() {
 #[test]
 fn queued_field_keys_pass_the_field_guards_when_they_run() {
     let mut app = two_rects_first_selected();
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     app.editor.as_mut().unwrap().window_id = Some(id);
     beautify_shown(&mut app);
     let depth = app.editor.as_ref().unwrap().model.undo_depth();
@@ -1185,7 +1185,7 @@ fn queued_field_keys_pass_the_field_guards_when_they_run() {
 #[test]
 fn a_field_check_answer_for_another_editor_is_dropped() {
     let mut app = two_rects_first_selected();
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     app.editor.as_mut().unwrap().window_id = Some(id);
     beautify_shown(&mut app);
     let depth = app.editor.as_ref().unwrap().model.undo_depth();
@@ -1211,7 +1211,7 @@ fn a_field_check_answer_for_another_editor_is_dropped() {
 #[test]
 fn a_queued_c_still_opens_the_keyboard_crop_draft() {
     let mut app = two_rects_first_selected();
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     app.editor.as_mut().unwrap().window_id = Some(id);
     beautify_shown(&mut app);
     let _ = update(&mut app, key_press(id, ch("z"), true));

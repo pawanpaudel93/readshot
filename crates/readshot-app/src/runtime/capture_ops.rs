@@ -514,7 +514,7 @@ pub(super) fn on_overlay_cancelled(state: &mut App) -> Task<Message> {
         return Task::batch(
             close_all_overlays(state)
                 .into_iter()
-                .chain([restore, iced::exit()]),
+                .chain([restore, readshot_gpui::exit()]),
         );
     }
     Task::batch(
@@ -856,5 +856,5 @@ pub(super) fn on_cli_interactive_written(
     state.cli_interactive_output = None;
     state.overlay_opening = false;
     clear_pending_capture_state(state);
-    iced::exit()
+    readshot_gpui::exit()
 }

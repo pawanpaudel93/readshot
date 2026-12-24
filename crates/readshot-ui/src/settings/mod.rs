@@ -1,16 +1,16 @@
 //! Settings window state + message router.
 //!
 //! The window itself is opened by the composition root (`readshot-app`) via
-//! iced's `daemon` runtime. This module owns:
+//! readshot-gpui's `daemon` runtime. This module owns:
 //!
 //! * The typed [`SettingsMessage`] enum mirroring every editable
 //!   field in [`Preferences`].
 //! * [`apply`] — a pure function that mutates a `Preferences` value
 //!   in response to a message.
-//! * The four [`SettingsTab`] identifiers that the iced view picks
+//! * The four [`SettingsTab`] identifiers that the GUI view picks
 //!   between.
 //!
-//! Splitting the state-machine from the iced view keeps every
+//! Splitting the state-machine from the GUI view keeps every
 //! preference mutation unit-testable.
 
 use std::path::PathBuf;

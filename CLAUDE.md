@@ -56,6 +56,7 @@ file in sync when the rules change.
 | Keyboard shortcuts       | `crates/readshot-app/src/runtime/{key_maps,key_focus,keys}.rs`, README §Accessibility |
 | Status line / toasts     | `crates/readshot-app/src/editor.rs` (`set_status` …), `crates/readshot-app/src/runtime/toast.rs` |
 | History window           | `crates/readshot-app/src/runtime/{history_ops,history_select,history_images}.rs` |
+| Widgets, windows, input  | `crates/readshot-gpui/src/{widget/,host.rs,frame.rs,native/}` (the layer over GPUI) |
 | UI theme / look          | `crates/readshot-app/src/runtime/{tokens,ui_kit}.rs`, `crates/readshot-app/src/icons.rs` |
 | Region capture           | `crates/readshot-capture/src/lib.rs` + per-OS `*.rs`     |
 | OCR                      | `crates/readshot-ocr/src/lib.rs` + per-OS `*.rs`; text shape: `crates/readshot-core/src/text_lines.rs` (`layout_text`, shared by GUI, CLI, MCP) |

@@ -347,17 +347,17 @@ fn pin_lands_as_one_pin_window_and_no_editor() {
 #[test]
 fn a_pin_window_fits_800_by_600_and_is_never_upscaled() {
     let size = |w, h| pin_window_settings((w, h), None).size;
-    assert_eq!(size(1600, 1200), iced::Size::new(800.0, 600.0));
-    assert_eq!(size(2400, 600), iced::Size::new(800.0, 200.0));
-    assert_eq!(size(400, 300), iced::Size::new(400.0, 300.0));
-    assert_eq!(size(60, 40), iced::Size::new(120.0, 80.0));
+    assert_eq!(size(1600, 1200), readshot_gpui::Size::new(800.0, 600.0));
+    assert_eq!(size(2400, 600), readshot_gpui::Size::new(800.0, 200.0));
+    assert_eq!(size(400, 300), readshot_gpui::Size::new(400.0, 300.0));
+    assert_eq!(size(60, 40), readshot_gpui::Size::new(120.0, 80.0));
     let s = pin_window_settings((400, 300), Some((100.0, 0.0, 800.0, 600.0)));
     assert!(!s.decorations);
     assert!(s.resizable);
     assert_eq!(s.level, window::Level::AlwaysOnTop);
-    assert_eq!(s.min_size, Some(iced::Size::new(120.0, 80.0)));
+    assert_eq!(s.min_size, Some(readshot_gpui::Size::new(120.0, 80.0)));
     assert!(
-        matches!(s.position, window::Position::Specific(p) if p == iced::Point::new(300.0, 150.0)),
+        matches!(s.position, window::Position::Specific(p) if p == readshot_gpui::Point::new(300.0, 150.0)),
         "{:?}",
         s.position
     );
@@ -378,11 +378,16 @@ fn add_pin(app: &mut App) -> window::Id {
         .expect("a pin opened")
 }
 
-fn pin_key(app: &mut App, id: window::Id, key: iced::keyboard::Key, shift: bool) -> Task<Message> {
+fn pin_key(
+    app: &mut App,
+    id: window::Id,
+    key: readshot_gpui::keyboard::Key,
+    shift: bool,
+) -> Task<Message> {
     let modifiers = if shift {
-        iced::keyboard::Modifiers::SHIFT
+        readshot_gpui::keyboard::Modifiers::SHIFT
     } else {
-        iced::keyboard::Modifiers::empty()
+        readshot_gpui::keyboard::Modifiers::empty()
     };
     update(
         app,
@@ -394,8 +399,8 @@ fn pin_key(app: &mut App, id: window::Id, key: iced::keyboard::Key, shift: bool)
     )
 }
 
-fn ch(c: &str) -> iced::keyboard::Key {
-    iced::keyboard::Key::Character(c.into())
+fn ch(c: &str) -> readshot_gpui::keyboard::Key {
+    readshot_gpui::keyboard::Key::Character(c.into())
 }
 
 /// PIN-03: a History record's image opens as a pin; a failed load says
@@ -456,7 +461,7 @@ fn pin_opacity_keys_step_by_five_percent_within_20_to_100() {
 /// the Close button each close that pin only.
 #[test]
 fn pin_lock_and_close_keys() {
-    use iced::keyboard::{key::Named, Key};
+    use readshot_gpui::keyboard::{key::Named, Key};
     let mut app = build_app(Arc::new(FakePermissions::granted()));
     let id = add_pin(&mut app);
     let _ = pin_key(&mut app, id, ch("L"), true);
@@ -506,7 +511,7 @@ fn pin_lock_and_close_keys() {
 /// asks nothing.
 #[test]
 fn pin_arrow_keys_move_only_an_unlocked_pin() {
-    use iced::keyboard::{key::Named, Key};
+    use readshot_gpui::keyboard::{key::Named, Key};
     let mut app = build_app(Arc::new(FakePermissions::granted()));
     let id = add_pin(&mut app);
     for shift in [false, true] {
@@ -529,7 +534,7 @@ fn pin_arrow_keys_move_only_an_unlocked_pin() {
 /// pressed in, and closing one leaves the other.
 #[test]
 fn several_pins_keep_their_own_opacity_and_lock() {
-    use iced::keyboard::{key::Named, Key};
+    use readshot_gpui::keyboard::{key::Named, Key};
     let mut app = build_app(Arc::new(FakePermissions::granted()));
     let a = add_pin(&mut app);
     let b = add_pin(&mut app);
@@ -553,7 +558,11 @@ fn session_with_frames(n: usize) -> App {
     let s = app.scroll_session.as_mut().unwrap();
     let frame = Arc::new(solid(8, 8));
     s.frames = vec![frame; n];
-    s.preview_handle = Some(iced::widget::image::Handle::from_rgba(1, 1, vec![0; 4]));
+    s.preview_handle = Some(readshot_gpui::widget::image::Handle::from_rgba(
+        1,
+        1,
+        vec![0; 4],
+    ));
     app
 }
 

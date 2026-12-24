@@ -5,19 +5,19 @@
 //! fed through `update` as the running app does.
 
 use super::*;
-use iced::keyboard::{Key, Modifiers};
-use iced::widget::canvas::{Event, Program};
-use iced::{mouse, Point, Rectangle};
 use readshot_core::{ArrowHeads, FillMode, LinePath};
+use readshot_gpui::keyboard::{Key, Modifiers};
+use readshot_gpui::widget::canvas::{Event, Program};
+use readshot_gpui::{mouse, Point, Rectangle};
 use readshot_ui::editor::canvas::{DrawState, EditorCanvas};
 use readshot_ui::editor::toolbar::{PALETTE, TOOL_GROUPS, TOOL_ORDER};
 use readshot_ui::editor::{LinePathKind, StyleMessage, ToolState};
 use readshot_ui::{CanvasMessage, ToolbarMessage};
 
 /// An editor window over `img`, focused, at display scale 1.
-fn tool_app(img: image::RgbaImage) -> (App, iced::window::Id) {
+fn tool_app(img: image::RgbaImage) -> (App, readshot_gpui::window::Id) {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     let mut ed = crate::editor::EditorSession::new(img);
     ed.window_id = Some(id);
     app.windows.register(id, WindowKind::Editor);
@@ -26,7 +26,7 @@ fn tool_app(img: image::RgbaImage) -> (App, iced::window::Id) {
 }
 
 /// A plain key on the canvas (no modifiers, no field focused).
-fn key(app: &mut App, id: iced::window::Id, k: &str) {
+fn key(app: &mut App, id: readshot_gpui::window::Id, k: &str) {
     let _ = update(
         app,
         Message::Editor(EditorMsg::KeyPressed {
@@ -106,7 +106,7 @@ impl Stage {
         built_a_view(app);
         let program = Self::program(app);
         let (w, h) = program.image_size;
-        let bounds = Rectangle::new(Point::ORIGIN, iced::Size::new(w as f32, h as f32));
+        let bounds = Rectangle::new(Point::ORIGIN, readshot_gpui::Size::new(w as f32, h as f32));
         let cursor = mouse::Cursor::Available(Point::new(at.0, at.1));
         let message = program
             .update(&mut self.state, &event, bounds, cursor)?
@@ -975,7 +975,7 @@ fn add_capture_beside_appends_to_the_right_and_undo_removes_it() {
 fn off_macos_the_ctrl_shift_chords_run_and_ctrl_alt_does_not() {
     use crate::editor::{EditorPopover, PanelTab};
     use crate::runtime::key_focus as kf;
-    let chord = |app: &mut App, id: iced::window::Id, k: &str, alt: bool| {
+    let chord = |app: &mut App, id: readshot_gpui::window::Id, k: &str, alt: bool| {
         let mut m = Modifiers::CTRL;
         m.insert(if alt {
             Modifiers::ALT

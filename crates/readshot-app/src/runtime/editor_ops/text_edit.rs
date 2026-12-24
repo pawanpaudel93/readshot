@@ -83,7 +83,9 @@ pub(super) fn on_text_changed(state: &mut App, content: String) -> Task<Message>
         // Keep the multi-line backing store in sync so a
         // programmatic content change (e.g. tests) is reflected
         // if the inline editor re-renders.
-        ed.text_edit_content = Some(iced::widget::text_editor::Content::with_text(&content));
+        ed.text_edit_content = Some(readshot_gpui::widget::text_editor::Content::with_text(
+            &content,
+        ));
     }
     Task::none()
 }
@@ -91,7 +93,7 @@ pub(super) fn on_text_changed(state: &mut App, content: String) -> Task<Message>
 /// `EditorMsg::TextAction`.
 pub(super) fn on_text_action(
     state: &mut App,
-    action: iced::widget::text_editor::Action,
+    action: readshot_gpui::widget::text_editor::Action,
 ) -> Task<Message> {
     if let Some(ed) = state.editor.as_mut() {
         if ed.busy {

@@ -2,7 +2,7 @@
 //! colors, radii, sizes and type: the one table of them.
 //! Views never inline colors; style closures call `palette_for(theme)`.
 
-use iced::Color;
+use readshot_gpui::Color;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ThemeMode {

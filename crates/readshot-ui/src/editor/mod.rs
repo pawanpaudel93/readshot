@@ -7,7 +7,7 @@
 //! * [`tool_state::ToolState`] / [`undo::History`] — the model's
 //!   building blocks; re-exported for callers that drive the model
 //!   via direct method calls.
-//! * [`canvas::EditorCanvas`] / [`canvas::CanvasMessage`] — the iced
+//! * [`canvas::EditorCanvas`] / [`canvas::CanvasMessage`] — the GUI
 //!   widget that translates mouse events into "commit this annotation"
 //!   messages.
 //! * [`toolbar::ToolbarMessage`] / [`action_bar::ActionMessage`] —
@@ -15,7 +15,7 @@
 //!   publish, plus their layout constants ([`toolbar::PALETTE`],
 //!   [`toolbar::TOOL_ORDER`], [`action_bar::BUTTON_ORDER`]).
 //!
-//! What this module does **not** own: the iced window
+//! What this module does **not** own: the GUI window
 //! itself, the secondary-toolbar window, the keyboard-shortcut event
 //! filter that maps ⌘/Ctrl+S to `ActionMessage::Save`, and any
 //! permission / IO side-effects.

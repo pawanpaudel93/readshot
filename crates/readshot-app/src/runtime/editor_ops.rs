@@ -1200,21 +1200,23 @@ fn open_pin_window(
     })
 }
 
-/// Ask iced whether the Beautify hex field has the caret before `key`
+/// Ask readshot-gpui whether the Beautify hex field has the caret before `key`
 /// (Undo, Redo, an Up/Down nudge) acts; the answer is
 /// `EditorFieldKeyResolved`. Collected, so a query no widget answers
 /// still resolves, as "not focused": a key is never dropped.
 fn ask_hex_field(session: u64, key: Message) -> Task<Message> {
     let message = Box::new(key);
-    iced::widget::operation::is_focused(iced::widget::Id::new(super::key_focus::BEAUTIFY_HEX_ID))
-        .collect()
-        .map(move |answers| {
-            Message::Editor(EditorMsg::FieldKeyResolved {
-                session,
-                message: message.clone(),
-                field_focused: tab_field_focused(&answers),
-            })
+    readshot_gpui::widget::operation::is_focused(readshot_gpui::widget::Id::new(
+        super::key_focus::BEAUTIFY_HEX_ID,
+    ))
+    .collect()
+    .map(move |answers| {
+        Message::Editor(EditorMsg::FieldKeyResolved {
+            session,
+            message: message.clone(),
+            field_focused: tab_field_focused(&answers),
         })
+    })
 }
 
 /// Whether a text field owns Undo, Redo and Up/Down now: the Color or

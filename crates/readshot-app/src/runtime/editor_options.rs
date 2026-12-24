@@ -7,9 +7,9 @@ use super::*;
 
 use std::ops::RangeInclusive;
 
-use iced::widget::tooltip::Position;
-use iced::widget::{button, column, container, row, text, Space};
-use iced::{Alignment, Color, Element, Length, Theme};
+use readshot_gpui::widget::tooltip::Position;
+use readshot_gpui::widget::{button, column, container, row, text, Space};
+use readshot_gpui::{Alignment, Color, Element, Length, Theme};
 
 use readshot_core::{ArrowHeads, FillMode, Rgba};
 use readshot_ui::editor::{
@@ -141,9 +141,9 @@ fn option_control<'a>(
             segment_button(
                 text("B")
                     .size(ButtonSize::Xs.text_size())
-                    .font(iced::Font {
-                        weight: iced::font::Weight::Bold,
-                        ..iced::Font::DEFAULT
+                    .font(readshot_gpui::Font {
+                        weight: readshot_gpui::font::Weight::Bold,
+                        ..readshot_gpui::Font::DEFAULT
                     })
                     .into(),
                 style.text_bold,
@@ -225,13 +225,9 @@ fn option_control<'a>(
             for kind in readshot_core::StampKind::ALL {
                 let selected = style.stamp == kind;
                 let mut b = button(
-                    container(
-                        text(kind.glyph())
-                            .size(TYPE_BODY)
-                            .shaping(iced::widget::text::Shaping::Advanced),
-                    )
-                    .center_x(Length::Fill)
-                    .center_y(Length::Fill),
+                    container(text(kind.glyph()).size(TYPE_BODY))
+                        .center_x(Length::Fill)
+                        .center_y(Length::Fill),
                 )
                 .width(Length::Fixed(ICON_BTN_SM))
                 .height(Length::Fixed(ICON_BTN_SM))
@@ -266,13 +262,13 @@ pub(crate) fn with_new_tool_dot<'a>(button: Element<'a, Message>) -> Element<'a,
     )
     .style(|theme: &Theme| container::Style {
         background: Some(palette_for(theme).warn.into()),
-        border: iced::Border {
+        border: readshot_gpui::Border {
             radius: 3.0.into(),
             ..Default::default()
         },
         ..Default::default()
     });
-    iced::widget::stack![
+    readshot_gpui::widget::stack![
         button,
         container(dot)
             .width(Length::Fixed(ICON_BTN))
@@ -342,7 +338,7 @@ pub(crate) fn segment_button<'a>(
     content: Element<'a, Message>,
     selected: bool,
     msg: Option<Message>,
-) -> iced::widget::Button<'a, Message> {
+) -> readshot_gpui::widget::Button<'a, Message> {
     let size = ButtonSize::Xs;
     let mut b = button(container(content).center_y(Length::Fill))
         .height(Length::Fixed(size.height()))
@@ -425,7 +421,7 @@ pub(crate) fn labeled_slider<'a>(
         .align_y(Alignment::Center);
     if !busy {
         r = r.push(
-            iced::widget::slider(range, value, move |v| {
+            readshot_gpui::widget::slider(range, value, move |v| {
                 Message::Editor(EditorMsg::StylePreview(make(v)))
             })
             .step(step)
@@ -507,8 +503,10 @@ pub(crate) fn color_popover<'a>(
         body = body.push(swatch_row(recent.into_iter(), current, busy));
     }
     let preview = swatch_color(current);
-    let mut field = iced::widget::text_input("#RRGGBB", hex_draft)
-        .id(iced::widget::Id::new(super::key_focus::COLOR_HEX_ID))
+    let mut field = readshot_gpui::widget::text_input("#RRGGBB", hex_draft)
+        .id(readshot_gpui::widget::Id::new(
+            super::key_focus::COLOR_HEX_ID,
+        ))
         .font(mono_font())
         .size(TYPE_CAPTION)
         .padding([4, 8])
@@ -527,7 +525,7 @@ pub(crate) fn color_popover<'a>(
         )
         .style(move |theme: &Theme| container::Style {
             background: Some(preview.into()),
-            border: iced::Border {
+            border: readshot_gpui::Border {
                 radius: 7.0.into(),
                 width: 1.0,
                 color: palette_for(theme).border,
@@ -550,7 +548,7 @@ fn swatch_row<'a>(
     colors: impl Iterator<Item = Rgba>,
     current: Rgba,
     busy: bool,
-) -> iced::widget::Row<'a, Message> {
+) -> readshot_gpui::widget::Row<'a, Message> {
     let mut r = row![].spacing(8);
     for swatch in colors {
         let is_current = swatch_eq(swatch, current);
@@ -572,7 +570,7 @@ fn swatch_row<'a>(
             };
             button::Style {
                 background: Some(fade(fill, if busy { 0.45 } else { 1.0 }).into()),
-                border: iced::Border {
+                border: readshot_gpui::Border {
                     radius: 11.0.into(),
                     width,
                     color,
@@ -600,7 +598,7 @@ fn color_button<'a>(color: Rgba, open: bool, busy: bool) -> Element<'a, Message>
         )
         .style(move |theme: &Theme| container::Style {
             background: Some(fade(fill, if busy { 0.45 } else { 1.0 }).into()),
-            border: iced::Border {
+            border: readshot_gpui::Border {
                 radius: 9.0.into(),
                 width: 2.0,
                 color: palette_for(theme).float,
@@ -611,7 +609,7 @@ fn color_button<'a>(color: Rgba, open: bool, busy: bool) -> Element<'a, Message>
     .padding(1.5)
     .style(|theme: &Theme| container::Style {
         background: Some(palette_for(theme).t3.into()),
-        border: iced::Border {
+        border: readshot_gpui::Border {
             radius: 10.5.into(),
             ..Default::default()
         },
@@ -640,7 +638,7 @@ fn width_button<'a>(line_width: f32, open: bool, busy: bool) -> Element<'a, Mess
             )
             .style(|theme: &Theme| container::Style {
                 background: Some(palette_for(theme).t1.into()),
-                border: iced::Border {
+                border: readshot_gpui::Border {
                     radius: 2.0.into(),
                     ..Default::default()
                 },

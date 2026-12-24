@@ -6,11 +6,11 @@ authors.workspace = true
 license.workspace = true
 repository.workspace = true
 homepage.workspace = true
-description = "Iced-based user interface for Readshot — overlay, editor, settings, tray."
+description = "GPUI-based user interface for Readshot — overlay, editor, settings, tray."
 
 [dependencies]
 global-hotkey = { workspace = true }
-iced = { workspace = true }
+readshot-gpui = { path = "../readshot-gpui" }
 image = { workspace = true }
 readshot-core = { path = "../readshot-core" }
 thiserror = { workspace = true }

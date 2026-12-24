@@ -11,7 +11,7 @@
 use super::*;
 use crate::app::SettingsFocus;
 use crate::tray::TrayAction;
-use iced::keyboard::{key::Named, Key, Modifiers};
+use readshot_gpui::keyboard::{key::Named, Key, Modifiers};
 
 fn tray(app: &mut App, action: TrayAction) -> Task<Message> {
     update(app, Message::Tick(TickMsg::TrayAction(action)))
@@ -21,7 +21,7 @@ fn count(app: &App, kind: WindowKind) -> usize {
     app.windows.kinds().filter(|k| *k == kind).count()
 }
 
-fn key(app: &mut App, id: iced::window::Id, key: Key) {
+fn key(app: &mut App, id: readshot_gpui::window::Id, key: Key) {
     let _ = update(
         app,
         Message::Settings(SettingsMsg::KeyPressed {
@@ -33,16 +33,16 @@ fn key(app: &mut App, id: iced::window::Id, key: Key) {
     );
 }
 
-fn tab(app: &mut App, id: iced::window::Id) {
+fn tab(app: &mut App, id: readshot_gpui::window::Id) {
     key(app, id, Key::Named(Named::Tab));
 }
 
-fn space(app: &mut App, id: iced::window::Id) {
+fn space(app: &mut App, id: readshot_gpui::window::Id) {
     key(app, id, Key::Named(Named::Space));
 }
 
 /// A Settings app whose preferences save to a tempdir file.
-fn settings_app_on_disk() -> (tempfile::TempDir, App, iced::window::Id) {
+fn settings_app_on_disk() -> (tempfile::TempDir, App, readshot_gpui::window::Id) {
     let dir = tempfile::TempDir::new().unwrap();
     let (mut app, id) = settings_app();
     app.preferences_path = Some(dir.path().join("preferences.toml"));
@@ -74,8 +74,8 @@ fn settings_opens_one_window_from_every_entry_even_without_permission() {
     assert_eq!(app.settings_window_id, Some(id));
 
     let s = settings_window_settings();
-    assert_eq!(s.size, iced::Size::new(720.0, 640.0));
-    assert_eq!(s.min_size, Some(iced::Size::new(520.0, 480.0)));
+    assert_eq!(s.size, readshot_gpui::Size::new(720.0, 640.0));
+    assert_eq!(s.min_size, Some(readshot_gpui::Size::new(520.0, 480.0)));
 }
 
 /// TR-07: the tray's History opens History once permission is granted
@@ -104,7 +104,7 @@ fn the_permissions_pane_offers_what_the_status_allows() {
     use crate::runtime::settings_ops::settings_focus_items;
     let perms = Arc::new(FakePermissions::denied());
     let mut app = build_app(perms.clone());
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     app.settings_window_id = Some(id);
     app.settings_pane = SettingsPane::Permissions;
     assert_eq!(app.permission_status, PermissionStatus::Denied);

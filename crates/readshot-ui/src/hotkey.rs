@@ -8,7 +8,7 @@
 //! 2. Adapts the spec to `global_hotkey::hotkey::HotKey` so the
 //!    composition root can register it with the
 //!    `GlobalHotKeyManager`.
-//! 3. Bridges hotkey events from the manager into iced's
+//! 3. Bridges hotkey events from the manager into readshot-gpui's
 //!    `Subscription` machinery (the actual subscription lives in
 //!    `readshot-app`; this module exposes the typed message it emits).
 //!

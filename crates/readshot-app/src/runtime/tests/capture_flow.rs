@@ -223,7 +223,11 @@ fn scroll_judge_rejection_counts_no_motion_and_stale_verdicts_drop() {
 fn scroll_hud_state_covers_every_phase() {
     let mut s = test_session();
     assert_eq!(scroll_hud_state(&s), ScrollHudState::Waiting);
-    s.preview_handle = Some(iced::widget::image::Handle::from_rgba(1, 1, vec![0; 4]));
+    s.preview_handle = Some(readshot_gpui::widget::image::Handle::from_rgba(
+        1,
+        1,
+        vec![0; 4],
+    ));
     assert_eq!(scroll_hud_state(&s), ScrollHudState::Recording);
     s.cancel_armed_at = Some(std::time::Instant::now());
     assert_eq!(scroll_hud_state(&s), ScrollHudState::Armed);
@@ -787,7 +791,7 @@ fn overlay_selection_tracks_most_recent_region_display() {
 #[test]
 fn overlay_selection_preserves_display_context_for_fast_capture() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
-    let window = iced::window::Id::unique();
+    let window = readshot_gpui::window::Id::unique();
     app.overlay_displays.insert(
         window,
         crate::app::OverlayDisplay {
@@ -957,7 +961,7 @@ fn url_capture_waits_for_permission_then_replays() {
 #[test]
 fn closing_overlay_window_removes_display_mapping() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     app.windows.register(id, WindowKind::Overlay);
     app.overlay_displays
         .insert(id, overlay_display("display-a"));
@@ -971,7 +975,7 @@ fn closing_overlay_window_removes_display_mapping() {
 #[test]
 fn opening_replacement_editor_forgets_previous_editor_window() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
-    let old_id = iced::window::Id::unique();
+    let old_id = readshot_gpui::window::Id::unique();
     let mut old = crate::editor::EditorSession::new(solid(16, 16));
     old.window_id = Some(old_id);
     app.windows.register(old_id, WindowKind::Editor);
@@ -994,7 +998,7 @@ fn opening_replacement_editor_commits_old_pending_history_text() {
 
     let history: Arc<dyn HistoryStore> = store.clone();
     let mut app = build_app_with_history(Arc::new(FakePermissions::granted()), history);
-    let old_id = iced::window::Id::unique();
+    let old_id = readshot_gpui::window::Id::unique();
     let mut old = crate::editor::EditorSession::from_history(solid(100, 100), record);
     old.window_id = Some(old_id);
     old.pending_text = Some(crate::editor::PendingText {
@@ -1044,7 +1048,7 @@ fn retake_last_region_without_previous_region_sets_status() {
 #[test]
 fn pin_hover_tracks_the_window() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     let _ = update(
         &mut app,
         Message::Editor(EditorMsg::Pin(PinMsg::Hovered(id, true))),
@@ -1060,7 +1064,10 @@ fn pin_hover_tracks_the_window() {
 #[test]
 fn pin_hover_exit_of_another_pin_keeps_current() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
-    let (a, b) = (iced::window::Id::unique(), iced::window::Id::unique());
+    let (a, b) = (
+        readshot_gpui::window::Id::unique(),
+        readshot_gpui::window::Id::unique(),
+    );
     let _ = update(
         &mut app,
         Message::Editor(EditorMsg::Pin(PinMsg::Hovered(a, true))),
@@ -1075,11 +1082,11 @@ fn pin_hover_exit_of_another_pin_keeps_current() {
 #[test]
 fn pin_opacity_message_updates_pin_state() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     app.pins.insert(
         id,
         crate::app::PinState {
-            handle: iced::widget::image::Handle::from_rgba(1, 1, vec![255, 255, 255, 255]),
+            handle: readshot_gpui::widget::image::Handle::from_rgba(1, 1, vec![255, 255, 255, 255]),
             opacity: 1.0,
             locked: false,
         },
@@ -1140,7 +1147,7 @@ fn a_capture_problem_with_no_window_to_show_it_is_notified() {
     CAPTURE_NOTICES.with(|n| n.borrow_mut().clear());
     let mut app = build_app(Arc::new(FakePermissions::granted()));
     app.windows
-        .register(iced::window::Id::unique(), WindowKind::Welcome);
+        .register(readshot_gpui::window::Id::unique(), WindowKind::Welcome);
     let _ = update(
         &mut app,
         Message::Capture(CaptureMsg::RetakeLastRegionRequested),
@@ -1214,7 +1221,7 @@ fn a_refused_scroll_esc_is_tried_once_and_the_other_still_works() {
     sync(&mut app);
     assert_eq!(tries.get(), 2, "each chord tried once per session");
     assert_eq!(scroll_escape_globals(&app), (true, false));
-    use iced::keyboard::{key::Named, Key, Modifiers};
+    use readshot_gpui::keyboard::{key::Named, Key, Modifiers};
     let esc = Key::Named(Named::Escape);
     // esc is the hotkey's; ⇧esc still works in the HUD.
     assert!(scroll_key_message_beside_globals(&esc, Modifiers::empty(), true, false).is_none());

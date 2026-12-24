@@ -8,9 +8,9 @@ use super::*;
 /// `EditorMsg::KeyPressed`: a key the editor window saw.
 pub(super) fn on_key_pressed(
     state: &mut App,
-    window: iced::window::Id,
-    key: iced::keyboard::Key,
-    modifiers: iced::keyboard::Modifiers,
+    window: readshot_gpui::window::Id,
+    key: readshot_gpui::keyboard::Key,
+    modifiers: readshot_gpui::keyboard::Modifiers,
     status_ignored: bool,
 ) -> Task<Message> {
     let editor_window = state.editor.as_ref().and_then(|ed| ed.window_id);
@@ -22,7 +22,7 @@ pub(super) fn on_key_pressed(
     if let Some(ed) = state.editor.as_mut() {
         let escape = matches!(
             key,
-            iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape)
+            readshot_gpui::keyboard::Key::Named(readshot_gpui::keyboard::key::Named::Escape)
         );
         let seen = ed.escape_ended_drag.take();
         if escape {
@@ -48,7 +48,7 @@ pub(super) fn on_key_pressed(
     if status_ignored
         && matches!(
             key,
-            iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape)
+            readshot_gpui::keyboard::Key::Named(readshot_gpui::keyboard::key::Named::Escape)
         )
     {
         if let Some(ed) = state.editor.as_mut() {
@@ -64,7 +64,7 @@ pub(super) fn on_key_pressed(
     if status_ignored
         && matches!(
             key,
-            iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape)
+            readshot_gpui::keyboard::Key::Named(readshot_gpui::keyboard::key::Named::Escape)
         )
     {
         if let Some(ed) = state.editor.as_mut() {
@@ -110,7 +110,7 @@ pub(super) fn on_key_pressed(
     }
     // While the Color or Resize popover is open its field may have
     // focus, an inline text draft owns its own field, and so does
-    // the Beautify hex field while it holds a draft. iced's
+    // the Beautify hex field while it holds a draft. readshot-gpui's
     // text_input has no undo and doesn't capture Cmd+Z, nor Up/Down,
     // so undo/redo would silently rewind the drawing under the
     // field (or commit the draft and then undo it), and Up/Down
@@ -120,7 +120,7 @@ pub(super) fn on_key_pressed(
             return Task::none();
         }
         // A click can leave the caret in the Beautify hex field
-        // with nothing typed and no message: ask iced first.
+        // with nothing typed and no message: ask readshot-gpui first.
         if beautify_hex_on_screen(state) {
             let field_key = field_key.clone();
             if let Some(ed) = state.editor.as_mut() {
@@ -149,7 +149,7 @@ pub(super) fn on_nudge_selected(state: &mut App, dx: f32, dy: f32) -> Task<Messa
     }
     // Don't hijack the keys when another input mode owns them:
     // while a text draft/edit is open the arrows belong to the
-    // text caret (iced's single-line input ignores Up/Down, so
+    // text caret (readshot-gpui's single-line input ignores Up/Down, so
     // they'd otherwise reach here and move the annotation being
     // typed), and during an in-progress mouse move/resize drag a
     // nudge would cancel the drag mid-gesture.
@@ -224,13 +224,13 @@ pub(super) fn on_cycle_selection(state: &mut App, step: i32) -> Task<Message> {
     }
     // A click can leave the caret in the Beautify hex field without
     // any message reaching the app. While that field is on screen,
-    // ask iced whether it has the caret (one round trip) before
+    // ask readshot-gpui whether it has the caret (one round trip) before
     // moving the selection.
     if beautify_hex_on_screen(state) {
         // Collected, so a query no widget answers (the tab closed
         // before the next frame) still resolves, as "not focused":
         // a Tab is never dropped.
-        return iced::widget::operation::is_focused(iced::widget::Id::new(
+        return readshot_gpui::widget::operation::is_focused(readshot_gpui::widget::Id::new(
             crate::runtime::key_focus::BEAUTIFY_HEX_ID,
         ))
         .collect()
@@ -244,7 +244,7 @@ pub(super) fn on_cycle_selection(state: &mut App, step: i32) -> Task<Message> {
     cycle_selection_by_tab(state, step)
 }
 
-/// `EditorMsg::FieldKeyResolved`: iced answered whether a field has the caret.
+/// `EditorMsg::FieldKeyResolved`: readshot-gpui answered whether a field has the caret.
 pub(super) fn on_field_key_resolved(
     state: &mut App,
     session: u64,

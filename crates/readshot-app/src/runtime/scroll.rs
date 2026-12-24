@@ -4,7 +4,7 @@
 use super::*;
 
 use crate::app::Message;
-use iced::Task;
+use readshot_gpui::Task;
 
 /// Hard limits for a single scrolling-capture session. Tuned so a
 /// runaway loop bounded by these caps still produces a sane stitched
@@ -256,9 +256,9 @@ pub(crate) fn accept_scroll_frame(
             session.recent_join_heights.push_back(r.height());
         }
         let strip = append_preview_rows(session.preview_strip.take(), r);
-        // Cache an iced Handle once per accepted frame so the window's
+        // Cache a GUI Handle once per accepted frame so the window's
         // live preview doesn't re-clone the strip on every redraw.
-        session.preview_handle = Some(iced::widget::image::Handle::from_rgba(
+        session.preview_handle = Some(readshot_gpui::widget::image::Handle::from_rgba(
             strip.width(),
             strip.height(),
             strip.as_raw().clone(),
@@ -559,7 +559,7 @@ pub(crate) fn diff_u8(a: u8, b: u8) -> u32 {
 }
 
 /// Run the stitching algorithm on a background thread so it doesn't
-/// block the iced event loop. Stitching a long scroll can take a
+/// block the GUI event loop. Stitching a long scroll can take a
 /// hundred ms or two — fine in a worker, not fine on the UI thread.
 pub(crate) async fn stitch_frames_async(
     frames: Vec<std::sync::Arc<image::RgbaImage>>,

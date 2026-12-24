@@ -56,7 +56,7 @@ impl Jitter {
 fn normal_and_len(a: PointLike, b: PointLike) -> Option<(f32, f32, f32)> {
     let (dx, dy) = (b.x - a.x, b.y - a.y);
     let len = (dx * dx + dy * dy).sqrt();
-    (len > f32::EPSILON).then(|| (-dy / len, dx / len, len))
+    (len > f32::EPSILON).then_some((-dy / len, dx / len, len))
 }
 
 fn lerp(a: PointLike, b: PointLike, t: f32) -> PointLike {

@@ -1,6 +1,6 @@
 //! Keyboard maps: editor keys to messages, and the per-window maps of
 //! the pointer-only windows (pin, Settings, Welcome, scroll capture).
-//! Each is a pure `key -> …` function, so it is tested without iced.
+//! Each is a pure `key -> …` function, so it is tested without readshot-gpui.
 
 use super::*;
 
@@ -33,7 +33,7 @@ pub(crate) fn tool_for_key(c: &str) -> Option<readshot_ui::editor::ToolState> {
 /// True for Ctrl+Alt off macOS: AltGr on many keyboard layouts, which
 /// types characters and must never run a Ctrl command. Always false on
 /// macOS, where ⌥⌘ chords are ordinary shortcuts.
-pub(crate) fn altgr(modifiers: iced::keyboard::Modifiers) -> bool {
+pub(crate) fn altgr(modifiers: readshot_gpui::keyboard::Modifiers) -> bool {
     !cfg!(target_os = "macos") && modifiers.control() && modifiers.alt()
 }
 
@@ -45,8 +45,11 @@ pub(crate) fn altgr(modifiers: iced::keyboard::Modifiers) -> bool {
 /// two-step confirm (Clear All, Delete, Reset, Uninstall, Discard) or
 /// press a focused control again.
 pub(crate) fn key_press(
-    event: iced::Event,
-) -> Option<(iced::keyboard::Key, iced::keyboard::Modifiers)> {
+    event: readshot_gpui::Event,
+) -> Option<(
+    readshot_gpui::keyboard::Key,
+    readshot_gpui::keyboard::Modifiers,
+)> {
     key_press_repeating(event, |_, _| false)
 }
 
@@ -54,10 +57,13 @@ pub(crate) fn key_press(
 /// `,` `.` steps repeat too, as they always did. None of them confirms
 /// anything, and each can be undone.
 pub(crate) fn editor_key_press(
-    event: iced::Event,
-) -> Option<(iced::keyboard::Key, iced::keyboard::Modifiers)> {
+    event: readshot_gpui::Event,
+) -> Option<(
+    readshot_gpui::keyboard::Key,
+    readshot_gpui::keyboard::Modifiers,
+)> {
     key_press_repeating(event, |key, m| match key {
-        iced::keyboard::Key::Character(c) => {
+        readshot_gpui::keyboard::Key::Character(c) => {
             matches!(c.as_str(), "[" | "]" | "," | ".")
                 || (m.command() && c.eq_ignore_ascii_case("z"))
         }
@@ -67,11 +73,14 @@ pub(crate) fn editor_key_press(
 
 /// [`key_press`], with `also` naming more keys whose repeats pass.
 fn key_press_repeating(
-    event: iced::Event,
-    also: impl Fn(&iced::keyboard::Key, iced::keyboard::Modifiers) -> bool,
-) -> Option<(iced::keyboard::Key, iced::keyboard::Modifiers)> {
-    use iced::keyboard::{key::Named, Event as KbEvent, Key};
-    let iced::Event::Keyboard(KbEvent::KeyPressed {
+    event: readshot_gpui::Event,
+    also: impl Fn(&readshot_gpui::keyboard::Key, readshot_gpui::keyboard::Modifiers) -> bool,
+) -> Option<(
+    readshot_gpui::keyboard::Key,
+    readshot_gpui::keyboard::Modifiers,
+)> {
+    use readshot_gpui::keyboard::{key::Named, Event as KbEvent, Key};
+    let readshot_gpui::Event::Keyboard(KbEvent::KeyPressed {
         key,
         modifiers,
         repeat,
@@ -100,11 +109,11 @@ fn key_press_repeating(
 }
 
 pub(crate) fn editor_key_message(
-    key: iced::keyboard::Key,
-    modifiers: iced::keyboard::Modifiers,
+    key: readshot_gpui::keyboard::Key,
+    modifiers: readshot_gpui::keyboard::Modifiers,
     status_ignored: bool,
 ) -> Option<Message> {
-    use iced::keyboard::{key::Named, Key};
+    use readshot_gpui::keyboard::{key::Named, Key};
 
     // Off macOS Ctrl+Alt is AltGr on many layouts (it types `@`, `€`,
     // `[`…), so it is never the command modifier there.
@@ -300,13 +309,12 @@ pub(crate) fn editor_key_message(
 
 // --- Keyboard maps for pointer-only windows (WCAG 2.1.1) ------------
 //
-// iced 0.14 buttons, togglers and pick-lists cannot take keyboard focus
-// (no `Focused` status, no key handling in `iced_widget` button.rs) and
-// iced ships no a11y feature, so every pointer-only control the app owns
+// readshot-gpui buttons, togglers and pick-lists cannot take keyboard focus
+// (no `Focused` status, no key handling in its `button.rs`), so every pointer-only control the app owns
 // needs an explicit per-window keyboard map — the same shape the editor
 // (`editor_key_message`), History (runtime subscription) and overlay
 // (`overlay.rs`) already use. Each map is a pure `key -> …` fn so it can
-// be unit-tested without iced.
+// be unit-tested without readshot-gpui.
 
 /// Slider step / bounds for a pin's image opacity. Shared by the
 /// [`pin_view`] slider and the keyboard `-`/`+` adjust so they can't
@@ -333,10 +341,10 @@ pub(crate) enum PinKeyAction {
 /// arrow keys nudge the window (1 px, Shift = 10 px, as in the overlay
 /// and editor).
 pub(crate) fn pin_key_action(
-    key: &iced::keyboard::Key,
-    modifiers: iced::keyboard::Modifiers,
+    key: &readshot_gpui::keyboard::Key,
+    modifiers: readshot_gpui::keyboard::Modifiers,
 ) -> Option<PinKeyAction> {
-    use iced::keyboard::{key::Named, Key};
+    use readshot_gpui::keyboard::{key::Named, Key};
     if matches!(key, Key::Named(Named::Escape)) {
         return Some(PinKeyAction::Close);
     }
@@ -415,10 +423,10 @@ impl SettingsKeyAction {
 /// is never stolen) except Esc, which closes. The destructive commands
 /// use ⇧⌘ to sit apart from the everyday toggles.
 pub(crate) fn settings_key_action(
-    key: &iced::keyboard::Key,
-    modifiers: iced::keyboard::Modifiers,
+    key: &readshot_gpui::keyboard::Key,
+    modifiers: readshot_gpui::keyboard::Modifiers,
 ) -> Option<SettingsKeyAction> {
-    use iced::keyboard::{key::Named, Key};
+    use readshot_gpui::keyboard::{key::Named, Key};
     // Esc leaves the window (no modifier — matches the app convention).
     if matches!(key, Key::Named(Named::Escape))
         && !modifiers.command()
@@ -482,10 +490,10 @@ pub(crate) fn welcome_primary_message(
 pub(crate) fn welcome_key_message(
     welcome: WelcomeState,
     capture_in_flight: bool,
-    key: &iced::keyboard::Key,
-    modifiers: iced::keyboard::Modifiers,
+    key: &readshot_gpui::keyboard::Key,
+    modifiers: readshot_gpui::keyboard::Modifiers,
 ) -> Option<Message> {
-    use iced::keyboard::{key::Named, Key};
+    use readshot_gpui::keyboard::{key::Named, Key};
     if modifiers.command() && !modifiers.alt() && !extra_command_modifier(modifiers) {
         let Key::Character(c) = key else {
             return None;
@@ -517,10 +525,10 @@ pub(crate) fn welcome_key_message(
 /// — the same `ScrollCaptureCancelRequested` the Cancel button sends,
 /// which arms on the first press and confirms on the second.
 pub(crate) fn scroll_key_message(
-    key: &iced::keyboard::Key,
-    modifiers: iced::keyboard::Modifiers,
+    key: &readshot_gpui::keyboard::Key,
+    modifiers: readshot_gpui::keyboard::Modifiers,
 ) -> Option<Message> {
-    use iced::keyboard::{key::Named, Key};
+    use readshot_gpui::keyboard::{key::Named, Key};
     match key {
         Key::Named(Named::Escape) if modifiers.shift() => {
             Some(Message::Scroll(ScrollMsg::CancelRequested))

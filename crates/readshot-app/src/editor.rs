@@ -1,7 +1,7 @@
 //! Annotation editor — runtime integration layer.
 //!
 //! [`EditorSession`] wraps the unit-tested model from
-//! `readshot_ui::editor::EditorState` with the iced-specific bits the
+//! `readshot_ui::editor::EditorState` with the GUI-specific bits the
 //! runtime cares about: which `window::Id` the session owns, whether
 //! a save/copy/ocr task is in flight, the toast text under the action
 //! row, and a few transient interaction-state fields the toolbar /
@@ -318,7 +318,7 @@ impl PanelTab {
     }
 }
 
-/// A keyboard focus zone of the editor (WCAG 2.1.1). iced 0.14 buttons,
+/// A keyboard focus zone of the editor (WCAG 2.1.1). readshot-gpui buttons,
 /// sliders and pick-lists can't take focus, so the editor keeps its own
 /// focus: `None` is the canvas (tools, nudge, Tab through annotations);
 /// a zone is a group of pointer-only controls the keys walk through
@@ -764,7 +764,7 @@ pub const PLACEHOLDER_MAX_SIDE: u32 = 1600;
 /// History use the model.
 fn placeholder_display(
     base: &std::sync::Arc<image::RgbaImage>,
-) -> (iced::widget::image::Handle, ShownImage) {
+) -> (readshot_gpui::widget::image::Handle, ShownImage) {
     let (w, h) = base.dimensions();
     let s = (PLACEHOLDER_MAX_SIDE as f32 / w.max(h).max(1) as f32).min(1.0);
     let pw = ((w as f32 * s).round() as u32).clamp(1, w.max(1));
@@ -774,7 +774,7 @@ fn placeholder_display(
         let sy = (u64::from(y) * u64::from(h) / u64::from(ph)) as u32;
         *base.get_pixel(sx.min(w.saturating_sub(1)), sy.min(h.saturating_sub(1)))
     });
-    let handle = iced::widget::image::Handle::from_rgba(pw, ph, small.into_raw());
+    let handle = readshot_gpui::widget::image::Handle::from_rgba(pw, ph, small.into_raw());
     let shown = ShownImage {
         base: std::sync::Arc::clone(base),
         annotations: Some(Vec::new()),
@@ -788,7 +788,7 @@ fn placeholder_display(
 /// The display an editor opens with: rendered here when small; on a
 /// large document a placeholder, the render following off the UI thread
 /// (the display starts dirty).
-fn initial_display(model: &mut Model) -> (iced::widget::image::Handle, ShownImage, bool) {
+fn initial_display(model: &mut Model) -> (readshot_gpui::widget::image::Handle, ShownImage, bool) {
     let (w, h) = model.geometry().size();
     if u64::from(w) * u64::from(h) >= ASYNC_COMPOSE_MIN_PIXELS {
         let (handle, shown) = placeholder_display(&model.shared_base());
@@ -804,7 +804,7 @@ fn initial_display(model: &mut Model) -> (iced::widget::image::Handle, ShownImag
 #[derive(Clone, Debug)]
 pub struct KeptDisplay {
     pub shown: ShownImage,
-    pub handle: iced::widget::image::Handle,
+    pub handle: readshot_gpui::widget::image::Handle,
 }
 
 /// The frame `annotations` give a document of `base` size: the offset and
@@ -955,7 +955,7 @@ pub(crate) fn next_session_id() -> u64 {
     NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
-/// One open editor window, plus the iced-side state that doesn't
+/// One open editor window, plus the GUI-side state that doesn't
 /// belong inside the pure model.
 pub struct EditorSession {
     pub model: Model,
@@ -974,18 +974,18 @@ pub struct EditorSession {
     /// bar buttons disable themselves in that state to avoid double
     /// firing.
     pub busy: bool,
-    /// `Some` after iced has acknowledged the window-open request.
+    /// `Some` after readshot-gpui has acknowledged the window-open request.
     /// Used by Discard so we know which window to close.
-    pub window_id: Option<iced::window::Id>,
+    pub window_id: Option<readshot_gpui::window::Id>,
     /// Counter for the next `NumberedPin` annotation. Starts at 1 and
     /// monotonically grows; resets when the editor is discarded.
     pub next_pin_number: u32,
-    /// Cached iced handle for the currently-flattened image (base +
-    /// committed annotations). iced's `view` function only gets `&App`
+    /// Cached readshot-gpui handle for the currently-flattened image (base +
+    /// committed annotations). readshot-gpui's `view` function only gets `&App`
     /// so we can't run `model.flatten()` inside it (the renderer needs
     /// `&mut`); instead the runtime's `update` rebuilds this handle on
     /// every model mutation via [`EditorSession::refresh_image`].
-    pub image_handle: iced::widget::image::Handle,
+    pub image_handle: readshot_gpui::widget::image::Handle,
     /// In-progress text annotation. `Some` after the user clicks with
     /// the Text tool active; the editor view renders an inline input
     /// row letting them type the content. Confirming commits an
@@ -1027,7 +1027,7 @@ pub struct EditorSession {
     /// restores it.
     pub snapshot_drag_baseline: Option<readshot_ui::editor::Snapshot>,
     /// Set when Esc, undo or another edit dropped a snapshot drag whose
-    /// slider is still held: iced keeps sending ticks until release, and
+    /// slider is still held: readshot-gpui keeps sending ticks until release, and
     /// they must not start a new preview. Only raised while the mouse is
     /// down ([`Self::pointer_held`]); cleared on release and on any new
     /// press.
@@ -1043,7 +1043,7 @@ pub struct EditorSession {
     pub pointer_held: bool,
     /// The window the held press began in (`None`: not held, or not
     /// known).
-    pub pointer_window: Option<iced::window::Id>,
+    pub pointer_window: Option<readshot_gpui::window::Id>,
     /// One Escape just ended a live canvas drag (a shape, redaction or
     /// crop draw, a Select move or resize, a magnifier handle), seen by
     /// one of its two messages (the canvas's `DragEscaped`, the key
@@ -1148,7 +1148,7 @@ pub struct EditorSession {
     pub canvas_drag_active: bool,
     /// Monotonic counter bumped when Escape cancels a live canvas drag.
     /// Threaded into the `EditorCanvas` program so the widget can drop the
-    /// drag on its next event — iced 0.14 never delivers the Escape key to
+    /// drag on its next event — readshot-gpui never delivers the Escape key to
     /// the canvas itself.
     pub drag_cancel_seq: u64,
     /// The displayed-pixels-per-base-pixel scale used by the most recent
@@ -1183,12 +1183,12 @@ pub struct EditorSession {
     /// Tessellated-geometry cache for the annotation canvas. Shared
     /// (cheap-clone `Rc`) into the freshly-built `EditorCanvas` program
     /// each `view()`. Background polling subscriptions (hotkey / tray /
-    /// url drains) force iced to redraw every window on each tick; with
+    /// url drains) force readshot-gpui to redraw every window on each tick; with
     /// this cache those idle redraws reuse the previous geometry instead
     /// of re-tessellating every annotation. The runtime clears it on
     /// editor messages (which is the only path that changes what the
     /// canvas paints), so live drags still re-render.
-    pub canvas_cache: std::rc::Rc<iced::widget::canvas::Cache>,
+    pub canvas_cache: std::rc::Rc<readshot_gpui::widget::canvas::Cache>,
     /// Last editor output state that was successfully produced for
     /// the user (saved/copied). Kept separate from undo history so a
     /// saved editor can still undo while closing without a stale
@@ -1202,12 +1202,12 @@ pub struct EditorSession {
     crop_drag_flat: Option<image::RgbaImage>,
     /// Backing store for the inline multi-line text editor widget. Text
     /// annotations support `\n`, so the inline editor is an
-    /// `iced::widget::text_editor` whose `Content` must persist across
+    /// `readshot_gpui::widget::text_editor` whose `Content` must persist across
     /// `view()` calls. It mirrors [`PendingText::content`] (the String
     /// remains the source of truth for commit / bounds); this field only
     /// exists while `pending_text` is `Some`. Not `Clone`, which is why
     /// [`EditorSession`] itself is not `Clone`.
-    pub text_edit_content: Option<iced::widget::text_editor::Content>,
+    pub text_edit_content: Option<readshot_gpui::widget::text_editor::Content>,
     /// Unique per session. Tags background recognition results so one
     /// that lands after the editor was replaced is dropped.
     pub session_id: u64,
@@ -1246,8 +1246,11 @@ pub struct EditorSession {
     )>,
     /// Outcome of the newest queued History rewrite, taken by the runtime
     /// and turned into `TextPanelMsg::HistoryWritten`.
-    pub history_write:
-        Option<iced::futures::channel::oneshot::Receiver<crate::coordinator::HistoryRewriteResult>>,
+    pub history_write: Option<
+        readshot_gpui::futures::channel::oneshot::Receiver<
+            crate::coordinator::HistoryRewriteResult,
+        >,
+    >,
 }
 
 /// What the user last copied/saved: annotations, geometry and Beautify.
@@ -1455,7 +1458,7 @@ impl EditorSession {
             canvas_view_seq: std::rc::Rc::new(std::cell::Cell::new(0)),
             canvas_frame: std::rc::Rc::new(std::cell::RefCell::new(None)),
             press_remap: None,
-            canvas_cache: std::rc::Rc::new(iced::widget::canvas::Cache::default()),
+            canvas_cache: std::rc::Rc::new(readshot_gpui::widget::canvas::Cache::default()),
             output_checkpoint,
             crop_drag_flat: None,
             text_edit_content: None,
@@ -1544,7 +1547,7 @@ impl EditorSession {
             canvas_view_seq: std::rc::Rc::new(std::cell::Cell::new(0)),
             canvas_frame: std::rc::Rc::new(std::cell::RefCell::new(None)),
             press_remap: None,
-            canvas_cache: std::rc::Rc::new(iced::widget::canvas::Cache::default()),
+            canvas_cache: std::rc::Rc::new(readshot_gpui::widget::canvas::Cache::default()),
             output_checkpoint,
             crop_drag_flat: None,
             text_edit_content: None,
@@ -1716,7 +1719,7 @@ impl EditorSession {
     /// text draft/edit begins so the multi-line backing store is never
     /// missing while `pending_text` is `Some`.
     pub fn begin_text_edit(&mut self, pending: PendingText) {
-        self.text_edit_content = Some(iced::widget::text_editor::Content::with_text(
+        self.text_edit_content = Some(readshot_gpui::widget::text_editor::Content::with_text(
             &pending.content,
         ));
         self.pending_text = Some(pending);
@@ -1764,7 +1767,7 @@ impl EditorSession {
     /// A left press (`Some(window)`, the window when known) or release
     /// (`None`). Either way a raised cancel flag belongs to a drag that
     /// is over: a press starts a new drag, a release ends the held one.
-    pub fn set_pointer_held(&mut self, pressed_in: Option<Option<iced::window::Id>>) {
+    pub fn set_pointer_held(&mut self, pressed_in: Option<Option<readshot_gpui::window::Id>>) {
         if pressed_in.is_some() {
             // A new press: an Escape marker still waiting is stale.
             self.escape_ended_drag = None;
@@ -1777,7 +1780,7 @@ impl EditorSession {
 
     /// Window `id` lost focus or closed: a press held since it began
     /// there counts as released.
-    pub fn pointer_window_gone(&mut self, id: iced::window::Id) {
+    pub fn pointer_window_gone(&mut self, id: readshot_gpui::window::Id) {
         if self.pointer_held && self.pointer_window == Some(id) {
             self.set_pointer_held(None);
             // That drag's release (and so its commit or cancel) may never
@@ -1889,14 +1892,14 @@ impl EditorSession {
 
     /// [`Self::refresh_image`] with the handle already built (from the
     /// model's flattened image, off the UI thread).
-    pub fn install_image(&mut self, handle: iced::widget::image::Handle) {
+    pub fn install_image(&mut self, handle: readshot_gpui::widget::image::Handle) {
         let shown = ShownImage::of(self.model.shared_base(), self.model.annotations().to_vec());
         self.set_display(handle, shown);
     }
 
     /// Show `handle` (`shown`). The display it replaces is kept when it is
     /// an open snapshot preview's baseline's.
-    pub fn set_display(&mut self, handle: iced::widget::image::Handle, shown: ShownImage) {
+    pub fn set_display(&mut self, handle: readshot_gpui::widget::image::Handle, shown: ShownImage) {
         self.crop_drag_flat = None;
         self.keep_baseline_display();
         self.image_handle = handle;
@@ -1959,8 +1962,11 @@ impl EditorSession {
         #[cfg(test)]
         crate::test_probe::count_ui_render();
         let flat = readshot_core::render(&base, &self.model.geometry().cover_redactions(&without));
-        let handle =
-            iced::widget::image::Handle::from_rgba(flat.width(), flat.height(), flat.into_raw());
+        let handle = readshot_gpui::widget::image::Handle::from_rgba(
+            flat.width(),
+            flat.height(),
+            flat.into_raw(),
+        );
         self.image_handle = handle;
         self.shown = ShownImage::of(base, without);
     }
@@ -2176,8 +2182,11 @@ impl EditorSession {
         let w = (x1 - x0).max(1.0).round() as u32;
         let h = (y1 - y0).max(1.0).round() as u32;
         let img = image::imageops::crop_imm(flat, x0 as u32, y0 as u32, w, h).to_image();
-        self.image_handle =
-            iced::widget::image::Handle::from_rgba(img.width(), img.height(), img.into_raw());
+        self.image_handle = readshot_gpui::widget::image::Handle::from_rgba(
+            img.width(),
+            img.height(),
+            img.into_raw(),
+        );
         self.shown = ShownImage {
             base: self.model.shared_base(),
             annotations: None,
@@ -2262,7 +2271,7 @@ pub(crate) fn next_pin_number_after(annotations: &[Annotation]) -> u32 {
         .unwrap_or(1)
 }
 
-fn build_handle(model: &mut Model) -> iced::widget::image::Handle {
+fn build_handle(model: &mut Model) -> readshot_gpui::widget::image::Handle {
     if !model.has_flattened() {
         #[cfg(test)]
         crate::test_probe::count_ui_render();

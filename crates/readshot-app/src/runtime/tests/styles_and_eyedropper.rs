@@ -428,7 +428,7 @@ fn one_real_escape_during_a_slider_preview_is_one_step() {
         let label = format!("{preview:?}");
         let mut app = build_app(Arc::new(FakePermissions::granted()));
         let mut ed = crate::editor::EditorSession::new(solid(64, 64));
-        let id = iced::window::Id::unique();
+        let id = readshot_gpui::window::Id::unique();
         ed.window_id = Some(id);
         ed.model.commit_annotation(Annotation::Rectangle {
             rect: RectLike::new(0.0, 0.0, 40.0, 40.0),
@@ -466,7 +466,7 @@ fn one_real_escape_during_a_slider_preview_is_one_step() {
     // reverts the slider and keeps the typed draft.
     let mut app = build_app(Arc::new(FakePermissions::granted()));
     let mut ed = crate::editor::EditorSession::new(solid(64, 64));
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     ed.window_id = Some(id);
     ed.begin_text_edit(crate::editor::PendingText {
         origin: PointLike::new(10.0, 10.0),
@@ -498,7 +498,7 @@ fn a_cancel_without_escape_never_swallows_the_next_escape() {
     use readshot_ui::editor::StyleMessage;
     let mut app = build_app(Arc::new(FakePermissions::granted()));
     let mut ed = crate::editor::EditorSession::new(solid(64, 64));
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     ed.window_id = Some(id);
     ed.model.commit_annotation(Annotation::Rectangle {
         rect: RectLike::new(0.0, 0.0, 40.0, 40.0),
@@ -527,8 +527,8 @@ fn a_cancel_without_escape_never_swallows_the_next_escape() {
 #[test]
 fn i_toggles_the_eyedropper_but_not_while_typing() {
     let toggled = editor_key_message(
-        iced::keyboard::Key::Character("i".into()),
-        iced::keyboard::Modifiers::empty(),
+        readshot_gpui::keyboard::Key::Character("i".into()),
+        readshot_gpui::keyboard::Modifiers::empty(),
         true,
     );
     assert!(matches!(
@@ -536,8 +536,8 @@ fn i_toggles_the_eyedropper_but_not_while_typing() {
         Some(Message::Editor(EditorMsg::EyedropperToggled))
     ));
     let upper = editor_key_message(
-        iced::keyboard::Key::Character("I".into()),
-        iced::keyboard::Modifiers::SHIFT,
+        readshot_gpui::keyboard::Key::Character("I".into()),
+        readshot_gpui::keyboard::Modifiers::SHIFT,
         true,
     );
     assert!(matches!(
@@ -548,8 +548,8 @@ fn i_toggles_the_eyedropper_but_not_while_typing() {
     // tool letters and I do nothing while typing.
     for key in ["i", "s", "e", "v", "r"] {
         let typed = editor_key_message(
-            iced::keyboard::Key::Character(key.into()),
-            iced::keyboard::Modifiers::empty(),
+            readshot_gpui::keyboard::Key::Character(key.into()),
+            readshot_gpui::keyboard::Modifiers::empty(),
             false,
         );
         assert!(typed.is_none(), "{key} leaked while typing");

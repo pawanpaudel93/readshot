@@ -8,12 +8,12 @@ use crate::permissions::fake::FakePermissions;
 use crate::permissions::PermissionStatus;
 use async_trait::async_trait;
 use global_hotkey::HotKeyState;
-use iced::widget::button;
 use readshot_capture::fake::FakeCapturer;
 use readshot_capture::{Capturer, DisplayInfo};
 use readshot_core::beautify::BuiltinPreset;
 use readshot_core::error::CaptureError;
 use readshot_core::{Annotation, FsHistoryStore, HistoryStore, PointLike, RectLike, Rgba};
+use readshot_gpui::widget::button;
 use readshot_ocr::fake::FakeOcrEngine;
 use std::collections::HashMap;
 
@@ -37,7 +37,7 @@ fn build_app_with_history(perms: Arc<FakePermissions>, history: Arc<dyn HistoryS
     App::new(coord, perms, Preferences::default())
 }
 
-/// A mouse drag on a Beautify slider: the press tick (iced sends it
+/// A mouse drag on a Beautify slider: the press tick (readshot-gpui sends it
 /// before the button event reaches the subscription), the button,
 /// more ticks, then release.
 fn drag_padding(app: &mut App, values: &[u32]) {
@@ -68,9 +68,9 @@ fn drag_padding(app: &mut App, values: &[u32]) {
     );
 }
 
-fn editor_with_draft_and_color_popover(app: &mut App) -> iced::window::Id {
+fn editor_with_draft_and_color_popover(app: &mut App) -> readshot_gpui::window::Id {
     let mut ed = crate::editor::EditorSession::new(solid(64, 64));
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     ed.window_id = Some(id);
     ed.begin_text_edit(crate::editor::PendingText {
         origin: PointLike::new(10.0, 10.0),
@@ -91,7 +91,7 @@ fn editor_with_draft_and_color_popover(app: &mut App) -> iced::window::Id {
 /// editor lets Esc through (`editor_text_key_binding` → None) and the
 /// annotation canvas captures every Esc (publishing `Cancelled`), so
 /// the keyboard subscription always sees `status_ignored: false`.
-fn press_escape(app: &mut App, id: iced::window::Id) {
+fn press_escape(app: &mut App, id: readshot_gpui::window::Id) {
     assert!(editor_text_key_binding(escape_key_press()).is_none());
     let _ = update(
         app,
@@ -101,21 +101,19 @@ fn press_escape(app: &mut App, id: iced::window::Id) {
         app,
         Message::Editor(EditorMsg::KeyPressed {
             window: id,
-            key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
-            modifiers: iced::keyboard::Modifiers::empty(),
+            key: readshot_gpui::keyboard::Key::Named(readshot_gpui::keyboard::key::Named::Escape),
+            modifiers: readshot_gpui::keyboard::Modifiers::empty(),
             status_ignored: false,
         }),
     );
 }
 
-fn escape_key_press() -> iced::widget::text_editor::KeyPress {
-    iced::widget::text_editor::KeyPress {
-        key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
-        modified_key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
-        physical_key: iced::keyboard::key::Physical::Code(iced::keyboard::key::Code::Escape),
-        modifiers: iced::keyboard::Modifiers::empty(),
+fn escape_key_press() -> readshot_gpui::widget::text_editor::KeyPress {
+    readshot_gpui::widget::text_editor::KeyPress {
+        key: readshot_gpui::keyboard::Key::Named(readshot_gpui::keyboard::key::Named::Escape),
+        modifiers: readshot_gpui::keyboard::Modifiers::empty(),
         text: None,
-        status: iced::widget::text_editor::Status::Focused { is_hovered: false },
+        status: readshot_gpui::widget::text_editor::Status::Focused { is_hovered: false },
     }
 }
 
@@ -138,23 +136,23 @@ fn solid(w: u32, h: u32) -> image::RgbaImage {
     img
 }
 
-fn command_modifiers() -> iced::keyboard::Modifiers {
-    let mut modifiers = iced::keyboard::Modifiers::default();
+fn command_modifiers() -> readshot_gpui::keyboard::Modifiers {
+    let mut modifiers = readshot_gpui::keyboard::Modifiers::default();
     #[cfg(target_os = "macos")]
-    modifiers.insert(iced::keyboard::Modifiers::LOGO);
+    modifiers.insert(readshot_gpui::keyboard::Modifiers::LOGO);
     #[cfg(not(target_os = "macos"))]
-    modifiers.insert(iced::keyboard::Modifiers::CTRL);
+    modifiers.insert(readshot_gpui::keyboard::Modifiers::CTRL);
     modifiers
 }
 
 /// The editor's second-level chord modifiers (see `editor_alt_chord`):
 /// ⌥⌘ on macOS, Ctrl+Shift elsewhere.
-fn editor_alt_modifiers() -> iced::keyboard::Modifiers {
+fn editor_alt_modifiers() -> readshot_gpui::keyboard::Modifiers {
     let mut modifiers = command_modifiers();
     if cfg!(target_os = "macos") {
-        modifiers.insert(iced::keyboard::Modifiers::ALT);
+        modifiers.insert(readshot_gpui::keyboard::Modifiers::ALT);
     } else {
-        modifiers.insert(iced::keyboard::Modifiers::SHIFT);
+        modifiers.insert(readshot_gpui::keyboard::Modifiers::SHIFT);
     }
     modifiers
 }
@@ -264,23 +262,23 @@ fn magnifier_parts(app: &App) -> (PointLike, f32, PointLike) {
 
 /// Open-settings app plus a helper that presses `key` with ⌘ (and ⇧
 /// when `shift`) in the settings window.
-fn settings_app() -> (App, iced::window::Id) {
+fn settings_app() -> (App, readshot_gpui::window::Id) {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     app.settings_window_id = Some(id);
     (app, id)
 }
 
-fn press_settings_key(app: &mut App, id: iced::window::Id, key: &str, shift: bool) {
+fn press_settings_key(app: &mut App, id: readshot_gpui::window::Id, key: &str, shift: bool) {
     let mut modifiers = command_modifiers();
     if shift {
-        modifiers.insert(iced::keyboard::Modifiers::SHIFT);
+        modifiers.insert(readshot_gpui::keyboard::Modifiers::SHIFT);
     }
     let _ = update(
         app,
         Message::Settings(SettingsMsg::KeyPressed {
             window: id,
-            key: iced::keyboard::Key::Character(key.into()),
+            key: readshot_gpui::keyboard::Key::Character(key.into()),
             modifiers,
             captured: false,
         }),
@@ -441,7 +439,7 @@ async fn run_persist_history(
     readshot_core::CaptureRecord,
     tempfile::TempDir,
 ) {
-    use iced::futures::StreamExt;
+    use readshot_gpui::futures::StreamExt;
     let dir = tempfile::TempDir::new().unwrap();
     let store: Arc<dyn HistoryStore> = Arc::new(FsHistoryStore::new(dir.path().join("history")));
     let perms = Arc::new(FakePermissions::granted());
@@ -453,7 +451,7 @@ async fn run_persist_history(
     );
     let record =
         readshot_core::CaptureRecord::new(chrono::Utc::now(), img.width(), img.height(), "fake-0");
-    let (tx, rx) = iced::futures::channel::mpsc::channel(4);
+    let (tx, rx) = readshot_gpui::futures::channel::mpsc::channel(4);
     persist_history(
         coord.clone(),
         img,
@@ -850,7 +848,7 @@ fn finish_all(app: &mut App) {
     panic!("composes never settle");
 }
 
-fn handle_id(ed: &crate::editor::EditorSession) -> iced::widget::image::Handle {
+fn handle_id(ed: &crate::editor::EditorSession) -> readshot_gpui::widget::image::Handle {
     ed.image_handle.clone()
 }
 
@@ -1112,14 +1110,18 @@ fn composes(app: &App) -> (u64, u64) {
 
 // ===== D1 fix round 1 =====
 
-fn key_press(window: iced::window::Id, key: iced::keyboard::Key, cmd: bool) -> Message {
+fn key_press(
+    window: readshot_gpui::window::Id,
+    key: readshot_gpui::keyboard::Key,
+    cmd: bool,
+) -> Message {
     Message::Editor(EditorMsg::KeyPressed {
         window,
         key,
         modifiers: if cmd {
             command_modifiers()
         } else {
-            iced::keyboard::Modifiers::default()
+            readshot_gpui::keyboard::Modifiers::default()
         },
         status_ignored: true,
     })

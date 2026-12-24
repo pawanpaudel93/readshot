@@ -3,33 +3,13 @@
 use super::*;
 
 #[test]
-fn editor_image_filter_is_crisp_at_actual_size_and_smooth_otherwise() {
-    assert_eq!(
-        editor_image_filter(1.0, 1.0),
-        iced::widget::image::FilterMethod::Nearest
-    );
-    assert_eq!(
-        editor_image_filter(0.5, 2.0),
-        iced::widget::image::FilterMethod::Nearest
-    );
-    assert_eq!(
-        editor_image_filter(0.75, 1.0),
-        iced::widget::image::FilterMethod::Linear
-    );
-    assert_eq!(
-        editor_image_filter(1.25, 1.0),
-        iced::widget::image::FilterMethod::Linear
-    );
-}
-
-#[test]
 fn editor_fit_scale_fills_available_viewport() {
     assert_eq!(
-        editor_fit_scale(iced::Size::new(800.0, 600.0), 200, 100),
+        editor_fit_scale(readshot_gpui::Size::new(800.0, 600.0), 200, 100),
         4.0
     );
     assert_eq!(
-        editor_fit_scale(iced::Size::new(500.0, 400.0), 1000, 400),
+        editor_fit_scale(readshot_gpui::Size::new(500.0, 400.0), 1000, 400),
         0.5
     );
 }
@@ -154,7 +134,7 @@ fn inline_text_editor_geometry_clamps_near_image_edges() {
 
 #[test]
 fn m_selects_the_magnifier_only_when_not_typing() {
-    use iced::keyboard::{Key, Modifiers};
+    use readshot_gpui::keyboard::{Key, Modifiers};
     assert!(matches!(
         editor_key_message(Key::Character("m".into()), Modifiers::empty(), true),
         Some(Message::Editor(EditorMsg::Toolbar(
@@ -344,7 +324,7 @@ fn history_keyboard_selection_moves_through_visible_rows() {
 #[test]
 fn history_copy_shortcut_requires_selected_capture() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     app.history_window_id = Some(id);
 
     let _ = update(
@@ -364,7 +344,7 @@ fn history_copy_shortcut_requires_selected_capture() {
 #[test]
 fn history_focus_search_shortcut_leaves_state_alone() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     app.history_window_id = Some(id);
     app.history_search = "invoice".into();
 
@@ -584,7 +564,7 @@ fn history_record_saved_refreshes_only_when_browser_open() {
     );
 
     // Open browser: the fresh (text-less) row triggers a reload.
-    app.history_window_id = Some(iced::window::Id::unique());
+    app.history_window_id = Some(readshot_gpui::window::Id::unique());
     assert_eq!(
         update(&mut app, Message::History(HistoryMsg::RecordSaved)).units(),
         1
@@ -594,7 +574,7 @@ fn history_record_saved_refreshes_only_when_browser_open() {
 #[test]
 fn history_persisted_refreshes_on_text_but_not_on_ocr_failure() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
-    app.history_window_id = Some(iced::window::Id::unique());
+    app.history_window_id = Some(readshot_gpui::window::Id::unique());
 
     // OCR landed text → reload to surface it.
     assert_eq!(
@@ -821,7 +801,7 @@ fn welcome_ready_marks_onboarding_completed_after_grant() {
 
     let _ = update(
         &mut app,
-        Message::Welcome(WelcomeMsg::WindowReady(iced::window::Id::unique())),
+        Message::Welcome(WelcomeMsg::WindowReady(readshot_gpui::window::Id::unique())),
     );
 
     assert!(app.preferences.onboarding_completed);

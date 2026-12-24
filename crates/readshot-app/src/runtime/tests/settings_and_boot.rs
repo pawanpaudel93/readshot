@@ -403,10 +403,10 @@ fn editor_output_image_bakes_annotations_and_selected_frame() {
 
 /// A 16:9 canvas on a tall document: 100 × 20000 with 200 px padding
 /// would be 36267 × 20400, over the 32767 px side limit.
-fn app_with_oversized_beautify() -> (App, iced::window::Id) {
+fn app_with_oversized_beautify() -> (App, readshot_gpui::window::Id) {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
     let mut ed = crate::editor::EditorSession::new(solid(100, 20_000));
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     ed.window_id = Some(id);
     app.windows.register(id, WindowKind::Editor);
     let mut s = readshot_core::beautify::BuiltinPreset::Minimal.settings();
@@ -505,8 +505,8 @@ fn settings_save_folder_to_open_prefers_configured_folder() {
 #[test]
 fn shortcut_recorder_requires_a_modifier() {
     let shortcut = shortcut_string_from_keypress(
-        &iced::keyboard::Key::Character("x".into()),
-        iced::keyboard::Modifiers::default(),
+        &readshot_gpui::keyboard::Key::Character("x".into()),
+        readshot_gpui::keyboard::Modifiers::default(),
     );
 
     assert_eq!(shortcut, None);
@@ -516,12 +516,14 @@ fn shortcut_recorder_requires_a_modifier() {
 #[cfg(target_os = "macos")]
 #[test]
 fn shortcut_recorder_formats_command_shift_character() {
-    let mut modifiers = iced::keyboard::Modifiers::default();
-    modifiers.insert(iced::keyboard::Modifiers::SHIFT);
-    modifiers.insert(iced::keyboard::Modifiers::LOGO);
+    let mut modifiers = readshot_gpui::keyboard::Modifiers::default();
+    modifiers.insert(readshot_gpui::keyboard::Modifiers::SHIFT);
+    modifiers.insert(readshot_gpui::keyboard::Modifiers::LOGO);
 
-    let shortcut =
-        shortcut_string_from_keypress(&iced::keyboard::Key::Character("X".into()), modifiers);
+    let shortcut = shortcut_string_from_keypress(
+        &readshot_gpui::keyboard::Key::Character("X".into()),
+        modifiers,
+    );
 
     assert_eq!(shortcut.as_deref(), Some("cmd+shift+x"));
 }
@@ -531,8 +533,8 @@ fn shortcut_recorder_formats_command_shift_character() {
 /// Windows / Super key is recorded and registered as itself.
 #[test]
 fn shortcut_recorder_saves_exactly_the_modifiers_pressed() {
-    use iced::keyboard::Modifiers as M;
-    let x = iced::keyboard::Key::Character("X".into());
+    use readshot_gpui::keyboard::Modifiers as M;
+    let x = readshot_gpui::keyboard::Key::Character("X".into());
     let recorded = |m: M| shortcut_string_from_keypress(&x, m).unwrap();
     let ctrl_shift = recorded(M::CTRL | M::SHIFT);
     assert_eq!(ctrl_shift, "ctrl+shift+x");
@@ -548,8 +550,8 @@ fn shortcut_recorder_saves_exactly_the_modifiers_pressed() {
 #[cfg(not(target_os = "macos"))]
 #[test]
 fn shortcut_recorder_off_macos_records_ctrl_and_super_by_name() {
-    use iced::keyboard::Modifiers as M;
-    let x = iced::keyboard::Key::Character("X".into());
+    use readshot_gpui::keyboard::Modifiers as M;
+    let x = readshot_gpui::keyboard::Key::Character("X".into());
     assert_eq!(
         shortcut_string_from_keypress(&x, M::CTRL | M::SHIFT).as_deref(),
         Some("ctrl+shift+x")
@@ -566,42 +568,49 @@ fn shortcut_recorder_off_macos_records_ctrl_and_super_by_name() {
 
 #[test]
 fn shortcut_recorder_cancels_on_plain_escape_only() {
-    let escape = iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape);
+    let escape = readshot_gpui::keyboard::Key::Named(readshot_gpui::keyboard::key::Named::Escape);
     assert!(shortcut_cancelled_by_keypress(
         &escape,
-        iced::keyboard::Modifiers::default()
+        readshot_gpui::keyboard::Modifiers::default()
     ));
 
-    let mut modifiers = iced::keyboard::Modifiers::default();
-    modifiers.insert(iced::keyboard::Modifiers::SHIFT);
+    let mut modifiers = readshot_gpui::keyboard::Modifiers::default();
+    modifiers.insert(readshot_gpui::keyboard::Modifiers::SHIFT);
     assert!(!shortcut_cancelled_by_keypress(&escape, modifiers));
 }
 
 #[test]
 fn app_window_shortcuts_open_history_and_settings() {
-    let mut modifiers = iced::keyboard::Modifiers::default();
-    modifiers.insert(iced::keyboard::Modifiers::COMMAND);
+    let mut modifiers = readshot_gpui::keyboard::Modifiers::default();
+    modifiers.insert(readshot_gpui::keyboard::Modifiers::COMMAND);
 
     assert!(matches!(
-        app_window_shortcut_message(iced::keyboard::Key::Character("y".into()), modifiers),
+        app_window_shortcut_message(
+            readshot_gpui::keyboard::Key::Character("y".into()),
+            modifiers
+        ),
         Some(Message::History(HistoryMsg::OpenRequested))
     ));
     assert!(matches!(
-        app_window_shortcut_message(iced::keyboard::Key::Character(",".into()), modifiers),
+        app_window_shortcut_message(
+            readshot_gpui::keyboard::Key::Character(",".into()),
+            modifiers
+        ),
         Some(Message::Settings(SettingsMsg::OpenRequested))
     ));
 }
 
 #[test]
 fn app_window_shortcuts_ignore_extra_modifiers() {
-    let mut modifiers = iced::keyboard::Modifiers::default();
-    modifiers.insert(iced::keyboard::Modifiers::COMMAND);
-    modifiers.insert(iced::keyboard::Modifiers::SHIFT);
+    let mut modifiers = readshot_gpui::keyboard::Modifiers::default();
+    modifiers.insert(readshot_gpui::keyboard::Modifiers::COMMAND);
+    modifiers.insert(readshot_gpui::keyboard::Modifiers::SHIFT);
 
-    assert!(
-        app_window_shortcut_message(iced::keyboard::Key::Character("y".into()), modifiers)
-            .is_none()
-    );
+    assert!(app_window_shortcut_message(
+        readshot_gpui::keyboard::Key::Character("y".into()),
+        modifiers
+    )
+    .is_none());
 }
 
 #[test]
@@ -833,7 +842,7 @@ fn update_settings_non_hotkey_does_not_re_register() {
 #[test]
 fn window_closed_clears_settings_window_id() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     app.windows.register(id, WindowKind::Settings);
     app.settings_window_id = Some(id);
     app.settings_mode = SettingsMode::RecordingHotkey;
@@ -851,7 +860,7 @@ fn closing_settings_disarms_uninstall_prompt() {
     // not Uninstall, so reopening Settings showed the armed
     // destructive prompt again.
     let mut app = build_app(Arc::new(FakePermissions::granted()));
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     app.windows.register(id, WindowKind::Settings);
     app.settings_window_id = Some(id);
     let _ = update(&mut app, Message::Settings(SettingsMsg::UninstallRequested));
@@ -900,7 +909,7 @@ fn uninstall_confirm_without_arming_does_nothing() {
 #[test]
 fn window_closed_clears_editor_session() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     let mut ed = crate::editor::EditorSession::new(solid(64, 64));
     ed.window_id = Some(id);
     app.windows.register(id, WindowKind::Editor);
@@ -922,7 +931,7 @@ fn window_closed_commits_pending_history_text_before_dropping_editor() {
 
     let history: Arc<dyn HistoryStore> = store.clone();
     let mut app = build_app_with_history(Arc::new(FakePermissions::granted()), history);
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     let mut ed = crate::editor::EditorSession::from_history(solid(100, 100), record);
     ed.window_id = Some(id);
     ed.pending_text = Some(crate::editor::PendingText {
@@ -1199,7 +1208,7 @@ fn uninstalled_app(purge: bool) -> (tempfile::TempDir, App) {
     app.preferences.history_retention = readshot_core::HistoryRetention::Last50;
     app.preferences.launch_at_login = true;
     app.hotkey_actions.insert(7, GlobalHotkeyAction::Capture);
-    app.settings_window_id = Some(iced::window::Id::unique());
+    app.settings_window_id = Some(readshot_gpui::window::Id::unique());
     app.settings_mode = SettingsMode::ConfirmUninstall { purge: false };
     let _ = update(
         &mut app,
@@ -1228,7 +1237,7 @@ fn uninstalled_app(purge: bool) -> (tempfile::TempDir, App) {
 fn a_settings_uninstall_with_failed_steps_names_them() {
     for program_removed in [false, true] {
         let mut app = build_app(Arc::new(FakePermissions::granted()));
-        app.settings_window_id = Some(iced::window::Id::unique());
+        app.settings_window_id = Some(readshot_gpui::window::Id::unique());
         let _ = update(
             &mut app,
             Message::Settings(SettingsMsg::UninstallFinished {
@@ -1336,7 +1345,7 @@ fn confirming_app(purge: bool, prefs_on_disk: bool) -> (tempfile::TempDir, App) 
     }
     app.preferences_path = Some(path);
     app.hotkey_actions.insert(7, GlobalHotkeyAction::Capture);
-    app.settings_window_id = Some(iced::window::Id::unique());
+    app.settings_window_id = Some(readshot_gpui::window::Id::unique());
     app.settings_mode = SettingsMode::ConfirmUninstall { purge };
     app.coordinator.flush_history_updates();
     (dir, app)
@@ -1429,7 +1438,7 @@ fn a_kept_preferences_file_is_not_written_before_the_steps_run() {
 #[test]
 fn an_uninstalled_settings_window_answers_esc_and_return_only() {
     use crate::runtime::settings_ops::{uninstalled_settings_key, InertSettingsKey};
-    use iced::keyboard::{key::Named, Key, Modifiers};
+    use readshot_gpui::keyboard::{key::Named, Key, Modifiers};
     assert_eq!(
         uninstalled_settings_key(&Key::Named(Named::Escape), Modifiers::default()),
         Some(InertSettingsKey::Close)

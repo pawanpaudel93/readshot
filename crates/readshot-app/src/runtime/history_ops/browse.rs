@@ -33,7 +33,7 @@ pub(super) fn on_open_history(state: &mut App) -> Task<Message> {
 /// the window and resets the whole browser, so a reopened History never
 /// inherits an armed delete or Clear All, a search, paging or a
 /// selection from the last session.
-pub(crate) fn on_history_window_closed(state: &mut App, id: iced::window::Id) {
+pub(crate) fn on_history_window_closed(state: &mut App, id: readshot_gpui::window::Id) {
     if state.history_window_id != Some(id) {
         return;
     }
@@ -116,7 +116,7 @@ pub(super) fn on_select_next(state: &mut App) -> Task<Message> {
 /// `HistoryMsg::KeyboardShortcut`.
 pub(super) fn on_keyboard_shortcut(
     state: &mut App,
-    window_id: iced::window::Id,
+    window_id: readshot_gpui::window::Id,
     action: HistoryKeyboardAction,
 ) -> Task<Message> {
     if state.history_window_id != Some(window_id) {

@@ -1,5 +1,5 @@
 //! History-browser message handling, extracted from `runtime.rs`.
-//! `use super::*` pulls in the runtime's full scope (helpers, iced
+//! `use super::*` pulls in the runtime's full scope (helpers, readshot-gpui
 //! imports, sibling-module re-exports) so the moved arms compile
 //! unchanged.
 
@@ -29,7 +29,7 @@ pub(crate) fn handle_history_message(state: &mut App, message: HistoryMsg) -> Ta
         HistoryMsg::OpenRequested => browse::on_open_history(state),
         HistoryMsg::WindowReady(id) => {
             // Window settings already register at open-time; the
-            // ready callback just records the id in case iced hands
+            // ready callback just records the id in case readshot-gpui hands
             // back a different one.
             state.history_window_id = Some(id);
             // Typing right away searches, like Spotlight or Finder.
@@ -304,15 +304,15 @@ fn compose_friendly(action: &str, reason: Option<&str>, next_step: Option<&str>)
     msg
 }
 
-/// Drop keyboard focus from the search field. iced 0.14 exposes no
+/// Drop keyboard focus from the search field. readshot-gpui exposes no
 /// public unfocus task, but `focus` unfocuses every focusable whose id
 /// doesn't match, so targeting an id nothing owns clears focus.
 fn unfocus_history_search() -> Task<Message> {
-    iced::widget::operation::focus(iced::widget::Id::new("history-list"))
+    readshot_gpui::widget::operation::focus(readshot_gpui::widget::Id::new("history-list"))
 }
 
 fn focus_history_search() -> Task<Message> {
-    iced::widget::operation::focus(iced::widget::Id::new(
+    readshot_gpui::widget::operation::focus(readshot_gpui::widget::Id::new(
         crate::runtime::view::HISTORY_SEARCH_ID,
     ))
 }

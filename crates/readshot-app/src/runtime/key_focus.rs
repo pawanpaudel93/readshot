@@ -1,7 +1,7 @@
 //! Editor keyboard focus (WCAG 2.1.1 Keyboard, 2.4.3 Focus Order, 2.4.7
 //! Focus Visible).
 //!
-//! iced 0.14 buttons, sliders, togglers and pick-lists can't take keyboard
+//! readshot-gpui buttons, sliders, togglers and pick-lists can't take keyboard
 //! focus, so the editor keeps its own: [`crate::editor::KeyFocus`]. `None`
 //! is the canvas, where the tool letters, nudge and Tab through the
 //! annotations work. The other places are zones of pointer-only controls:
@@ -21,13 +21,13 @@
 
 use super::*;
 
-use iced::keyboard::{key::Named, Key, Modifiers};
-use iced::Task;
 use readshot_core::beautify::{
     Background, BeautifyEdit, BuiltinPreset, CanvasSize, GRADIENTS, SOLIDS,
 };
 use readshot_core::document::{Align, FlipAxis, Join, MAX_GAP};
 use readshot_core::{ArrowHeads, FillMode, MagnifierShape, SpotlightShape, StampKind};
+use readshot_gpui::keyboard::{key::Named, Key, Modifiers};
+use readshot_gpui::Task;
 use readshot_ui::editor::style::{CropAspect, LinePathKind, StyleMessage, TextSize};
 use readshot_ui::editor::OptionControl;
 
@@ -42,7 +42,7 @@ pub(crate) const COLOR_HEX_ID: &str = "color-hex";
 /// The Text panel's line list (scrolled to follow the line cursor).
 pub(crate) const TEXT_LINES_ID: &str = "text-lines";
 /// No widget has this id: focusing it takes the caret out of every
-/// text field (iced's focus operation unfocuses all the others).
+/// text field (readshot-gpui's focus operation unfocuses all the others).
 const NO_TEXT_FOCUS_ID: &str = "editor-no-text-focus";
 
 /// Key labels of the editor's focus and menu keys (tooltips, chips,
@@ -84,11 +84,11 @@ pub(crate) fn key_label(k: (&'static str, &'static str)) -> &'static str {
 
 /// Take the caret out of every text field.
 pub(crate) fn unfocus_text_fields<T: Send + 'static>() -> Task<T> {
-    iced::widget::operation::focus(iced::widget::Id::new(NO_TEXT_FOCUS_ID))
+    readshot_gpui::widget::operation::focus(readshot_gpui::widget::Id::new(NO_TEXT_FOCUS_ID))
 }
 
 fn focus_field<T: Send + 'static>(id: &'static str) -> Task<T> {
-    iced::widget::operation::focus(iced::widget::Id::new(id))
+    readshot_gpui::widget::operation::focus(readshot_gpui::widget::Id::new(id))
 }
 
 /// The text field behind a focus item, if it is one.
@@ -498,9 +498,9 @@ pub(crate) fn handle_focus_key(
             // fraction of its length.
             let n = ed.text_panel.document().map_or(0, |d| d.lines.len());
             match ed.text_panel.cursor {
-                Some(i) if n > 1 => iced::widget::operation::snap_to(
-                    iced::widget::Id::new(TEXT_LINES_ID),
-                    iced::widget::operation::RelativeOffset {
+                Some(i) if n > 1 => readshot_gpui::widget::operation::snap_to(
+                    readshot_gpui::widget::Id::new(TEXT_LINES_ID),
+                    readshot_gpui::widget::operation::RelativeOffset {
                         x: 0.0,
                         y: i as f32 / (n - 1) as f32,
                     },

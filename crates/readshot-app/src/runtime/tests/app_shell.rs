@@ -33,7 +33,8 @@ fn inline_text_editor_styles_follow_the_palette() {
         let boxed = inline_text_box_style(&theme);
         assert_eq!(boxed.background, Some(p.float.into()), "{mode:?}");
         assert_eq!(boxed.border.color, p.acc, "{mode:?}");
-        let ed = inline_text_editor_style(&theme, iced::widget::text_editor::Status::Active);
+        let ed =
+            inline_text_editor_style(&theme, readshot_gpui::widget::text_editor::Status::Active);
         assert_eq!(ed.value, p.t1, "{mode:?}");
         assert_eq!(ed.placeholder, p.t3, "{mode:?}");
         assert_eq!(ed.selection, p.acc_tint, "{mode:?}");
@@ -63,21 +64,29 @@ fn system_theme_message_switches_mode() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
     let _ = update(
         &mut app,
-        Message::Tick(TickMsg::SystemThemeChanged(iced::theme::Mode::Light)),
+        Message::Tick(TickMsg::SystemThemeChanged(
+            readshot_gpui::theme::Mode::Light,
+        )),
     );
     assert_eq!(app.theme_mode, ThemeMode::Light);
     let _ = update(
         &mut app,
-        Message::Tick(TickMsg::SystemThemeChanged(iced::theme::Mode::Dark)),
+        Message::Tick(TickMsg::SystemThemeChanged(
+            readshot_gpui::theme::Mode::Dark,
+        )),
     );
     assert_eq!(app.theme_mode, ThemeMode::Dark);
     let _ = update(
         &mut app,
-        Message::Tick(TickMsg::SystemThemeChanged(iced::theme::Mode::Light)),
+        Message::Tick(TickMsg::SystemThemeChanged(
+            readshot_gpui::theme::Mode::Light,
+        )),
     );
     let _ = update(
         &mut app,
-        Message::Tick(TickMsg::SystemThemeChanged(iced::theme::Mode::None)),
+        Message::Tick(TickMsg::SystemThemeChanged(
+            readshot_gpui::theme::Mode::None,
+        )),
     );
     // macOS: no tone means dark. Elsewhere `None` is "no news" (an X11
     // window opening), so the OS's last answer stands.
@@ -119,7 +128,7 @@ fn theme_poll_runs_only_while_a_system_themed_window_is_open() {
 }
 
 /// The poll `subscription` runs: on macOS while a system-themed window
-/// is open; never off macOS, where iced reports the OS theme itself and
+/// is open; never off macOS, where readshot-gpui reports the OS theme itself and
 /// the poll's fixed Dark would overwrite it.
 #[test]
 fn the_theme_poll_runs_only_on_macos() {
@@ -143,14 +152,16 @@ fn opening_a_system_themed_window_reads_the_os_mode() {
 }
 
 /// Off macOS the app can't read the OS appearance, so opening a window
-/// keeps the mode iced last reported instead of forcing Dark.
+/// keeps the mode readshot-gpui last reported instead of forcing Dark.
 #[cfg(not(target_os = "macos"))]
 #[test]
 fn opening_a_window_keeps_the_reported_system_mode_off_macos() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
     let _ = update(
         &mut app,
-        Message::Tick(TickMsg::SystemThemeChanged(iced::theme::Mode::Light)),
+        Message::Tick(TickMsg::SystemThemeChanged(
+            readshot_gpui::theme::Mode::Light,
+        )),
     );
     let _ = update(&mut app, Message::Settings(SettingsMsg::OpenRequested));
     assert_eq!(app.theme_mode, ThemeMode::Light);
@@ -203,7 +214,7 @@ fn popover_toggles_and_esc_closes_it_before_cancelling_text() {
 fn plain_esc_closes_popover_instead_of_arming_discard() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
     let mut ed = debug_editor_qa_session();
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     ed.window_id = Some(id);
     app.editor = Some(ed);
     let _ = update(
@@ -216,8 +227,8 @@ fn plain_esc_closes_popover_instead_of_arming_discard() {
         &mut app,
         Message::Editor(EditorMsg::KeyPressed {
             window: id,
-            key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
-            modifiers: iced::keyboard::Modifiers::empty(),
+            key: readshot_gpui::keyboard::Key::Named(readshot_gpui::keyboard::key::Named::Escape),
+            modifiers: readshot_gpui::keyboard::Modifiers::empty(),
             status_ignored: true,
         }),
     );
@@ -341,7 +352,7 @@ fn esc_while_typing_in_the_hex_field_closes_the_popover() {
     // status_ignored == false and maps to EditorTextCancel.
     let mut app = build_app(Arc::new(FakePermissions::granted()));
     let mut ed = crate::editor::EditorSession::new(solid(32, 32));
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     ed.window_id = Some(id);
     app.editor = Some(ed);
     let _ = update(
@@ -354,8 +365,8 @@ fn esc_while_typing_in_the_hex_field_closes_the_popover() {
         &mut app,
         Message::Editor(EditorMsg::KeyPressed {
             window: id,
-            key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
-            modifiers: iced::keyboard::Modifiers::empty(),
+            key: readshot_gpui::keyboard::Key::Named(readshot_gpui::keyboard::key::Named::Escape),
+            modifiers: readshot_gpui::keyboard::Modifiers::empty(),
             status_ignored: false,
         }),
     );
@@ -370,7 +381,7 @@ fn tool_letters_and_brackets_are_ignored_while_typing_in_the_hex_field() {
     // with status_ignored == false and must not switch tools or widths.
     let mut app = build_app(Arc::new(FakePermissions::granted()));
     let mut ed = crate::editor::EditorSession::new(solid(32, 32));
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     ed.window_id = Some(id);
     app.editor = Some(ed);
     let _ = update(
@@ -386,8 +397,8 @@ fn tool_letters_and_brackets_are_ignored_while_typing_in_the_hex_field() {
             &mut app,
             Message::Editor(EditorMsg::KeyPressed {
                 window: id,
-                key: iced::keyboard::Key::Character(ch.into()),
-                modifiers: iced::keyboard::Modifiers::empty(),
+                key: readshot_gpui::keyboard::Key::Character(ch.into()),
+                modifiers: readshot_gpui::keyboard::Modifiers::empty(),
                 status_ignored: false,
             }),
         );
@@ -402,7 +413,7 @@ fn tool_letters_and_brackets_are_ignored_while_typing_in_the_hex_field() {
 fn cmd_z_is_ignored_while_the_color_popover_is_open() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
     let mut ed = crate::editor::EditorSession::new(solid(32, 32));
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     ed.window_id = Some(id);
     ed.model
         .commit_annotation(readshot_core::Annotation::Rectangle {
@@ -412,13 +423,13 @@ fn cmd_z_is_ignored_while_the_color_popover_is_open() {
             style: Default::default(),
         });
     app.editor = Some(ed);
-    let cmd = iced::keyboard::Modifiers::COMMAND;
+    let cmd = readshot_gpui::keyboard::Modifiers::COMMAND;
     let press = |app: &mut App, mods| {
         let _ = update(
             app,
             Message::Editor(EditorMsg::KeyPressed {
                 window: id,
-                key: iced::keyboard::Key::Character("z".into()),
+                key: readshot_gpui::keyboard::Key::Character("z".into()),
                 modifiers: mods,
                 status_ignored: false,
             }),
@@ -432,7 +443,7 @@ fn cmd_z_is_ignored_while_the_color_popover_is_open() {
     );
     press(&mut app, cmd);
     assert_eq!(app.editor.as_ref().unwrap().model.annotations().len(), 1);
-    press(&mut app, cmd | iced::keyboard::Modifiers::SHIFT);
+    press(&mut app, cmd | readshot_gpui::keyboard::Modifiers::SHIFT);
     assert_eq!(app.editor.as_ref().unwrap().model.annotations().len(), 1);
     let _ = update(&mut app, Message::Editor(EditorMsg::PopoverClosed));
     press(&mut app, cmd);
@@ -845,7 +856,10 @@ fn a_cancelled_key_style_preview_never_swallows_the_next_drag() {
 fn a_press_whose_window_loses_focus_or_closes_is_no_longer_held() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
     app.editor = Some(crate::editor::EditorSession::new(solid(16, 16)));
-    let (a, b) = (iced::window::Id::unique(), iced::window::Id::unique());
+    let (a, b) = (
+        readshot_gpui::window::Id::unique(),
+        readshot_gpui::window::Id::unique(),
+    );
     let held = |app: &App| app.editor.as_ref().unwrap().pointer_held;
     // Focus loss of another window leaves the press held.
     let _ = update(
@@ -1135,10 +1149,10 @@ fn preview_metrics_fall_back_to_the_bare_image_when_output_overflows() {
         w,
         20,
         &BuiltinPreset::Minimal.settings(),
-        iced::Size::new(800.0, 600.0),
+        readshot_gpui::Size::new(800.0, 600.0),
         None,
     );
-    assert_eq!(m.pad, iced::Padding::ZERO);
+    assert_eq!(m.pad, readshot_gpui::Padding::ZERO);
     assert_eq!(m.output_w, w as f32 * m.scale);
 }
 
@@ -1146,7 +1160,7 @@ fn preview_metrics_fall_back_to_the_bare_image_when_output_overflows() {
 #[test]
 fn editor_window_draws_under_a_transparent_title_bar() {
     let ps = editor_window_settings(None).platform_specific;
-    assert!(ps.title_hidden && ps.titlebar_transparent && ps.fullsize_content_view);
+    assert!(ps.content_under_title_bar);
     assert_eq!(TITLEBAR_HEIGHT, 44.0);
     assert_eq!(TITLEBAR_INSET_LEFT, 78.0);
 }
@@ -1188,7 +1202,7 @@ fn one_esc_closes_the_popover_but_keeps_the_draft() {
 fn one_esc_closes_the_popover_but_keeps_the_selection() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
     let mut ed = crate::editor::EditorSession::new(solid(64, 64));
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     ed.window_id = Some(id);
     ed.model.commit_annotation(Annotation::Rectangle {
         rect: RectLike::new(0.0, 0.0, 20.0, 20.0),
@@ -1221,7 +1235,7 @@ fn one_esc_closes_the_popover_but_keeps_the_selection() {
 fn esc_closing_the_width_popover_cancels_a_live_width_preview() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
     let mut ed = crate::editor::EditorSession::new(solid(64, 64));
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     ed.window_id = Some(id);
     ed.model.commit_annotation(Annotation::Rectangle {
         rect: RectLike::new(0.0, 0.0, 20.0, 20.0),
@@ -1258,7 +1272,7 @@ fn zoom_and_relayout_pin_the_stage_to_the_recorded_offset() {
     // new magnifier bubble goes matches what is on screen.
     let mut app = build_app(Arc::new(FakePermissions::granted()));
     let mut ed = crate::editor::EditorSession::new(solid(64, 64));
-    let window = iced::window::Id::unique();
+    let window = readshot_gpui::window::Id::unique();
     ed.window_id = Some(window);
     app.editor = Some(ed);
     for msg in [
@@ -1275,7 +1289,7 @@ fn zoom_and_relayout_pin_the_stage_to_the_recorded_offset() {
     let task = update(
         &mut app,
         Message::Window(WindowMsg::EditorWindowResized(
-            iced::window::Id::unique(),
+            readshot_gpui::window::Id::unique(),
             900.0,
         )),
     );
@@ -1307,7 +1321,7 @@ fn zoom_keys_keep_the_stage_centre_on_the_same_point() {
 
 #[test]
 fn zoom_steps_from_fit_use_the_scale_rendered_at_update_time() {
-    // The view can be stale after a resize (iced relayouts without a
+    // The view can be stale after a resize (readshot-gpui relayouts without a
     // rebuild), so the step resolves the Fit scale when handled.
     let mut app = build_app(Arc::new(FakePermissions::granted()));
     let ed = crate::editor::EditorSession::new_with_display_scale(solid(64, 64), 2.0);
@@ -1778,7 +1792,7 @@ fn a_left_request_is_picked_up_on_the_reopen_tick() {
 // ===== UI-1 item 4: keyboard paths for toasts =====
 
 /// A dirty editor in a window, nothing selected.
-fn dirty_editor_window() -> (App, iced::window::Id) {
+fn dirty_editor_window() -> (App, readshot_gpui::window::Id) {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
     let mut ed = debug_editor_qa_session();
     ed.model.commit_annotation(Annotation::Rectangle {
@@ -1788,16 +1802,16 @@ fn dirty_editor_window() -> (App, iced::window::Id) {
         style: Default::default(),
     });
     ed.model.clear_selection();
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     ed.window_id = Some(id);
     app.editor = Some(ed);
     (app, id)
 }
 
-fn esc(id: iced::window::Id) -> Message {
+fn esc(id: readshot_gpui::window::Id) -> Message {
     key_press(
         id,
-        iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+        readshot_gpui::keyboard::Key::Named(readshot_gpui::keyboard::key::Named::Escape),
         false,
     )
 }
@@ -1865,7 +1879,11 @@ fn cmd_z_restores_a_removed_preset_while_its_toast_shows() {
     assert!(app.preferences.editor_beautify_presets.is_empty());
     let _ = update(
         &mut app,
-        key_press(id, iced::keyboard::Key::Character("z".into()), true),
+        key_press(
+            id,
+            readshot_gpui::keyboard::Key::Character("z".into()),
+            true,
+        ),
     );
     assert_eq!(app.preferences.editor_beautify_presets, before);
     assert_eq!(
@@ -1883,20 +1901,15 @@ fn cmd_z_restores_a_removed_preset_while_its_toast_shows() {
 fn a_held_cmd_z_repeats_but_a_held_cmd_w_never_discards() {
     let (mut app, id) = dirty_editor_window();
     let ev = |c: &str, repeat| {
-        iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
-            modified_key: iced::keyboard::Key::Character(c.into()),
-            key: iced::keyboard::Key::Character(c.into()),
-            physical_key: iced::keyboard::key::Physical::Unidentified(
-                iced::keyboard::key::NativeCode::Unidentified,
-            ),
-            location: iced::keyboard::Location::Standard,
+        readshot_gpui::Event::Keyboard(readshot_gpui::keyboard::Event::KeyPressed {
+            key: readshot_gpui::keyboard::Key::Character(c.into()),
             modifiers: command_modifiers(),
             text: None,
             repeat,
         })
     };
     let send = |app: &mut App, e| {
-        if let Some(m) = editor_event_message(e, iced::event::Status::Ignored, id) {
+        if let Some(m) = editor_event_message(e, readshot_gpui::event::Status::Ignored, id) {
             let _ = update(app, m);
         }
     };

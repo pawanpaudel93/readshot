@@ -58,7 +58,7 @@ use super::*;
 
 use std::sync::Arc;
 
-use iced::Task;
+use readshot_gpui::Task;
 
 use crate::app::{App, Message};
 use crate::editor::{
@@ -144,7 +144,7 @@ fn discard(doc: Option<ComposedDoc>) {
 pub(crate) struct Held {
     bases: Vec<Arc<image::RgbaImage>>,
     flats: Vec<readshot_ui::editor::Flattened>,
-    handles: Vec<iced::widget::image::Handle>,
+    handles: Vec<readshot_gpui::widget::image::Handle>,
 }
 
 /// Every composed base `ed` holds (model, display and kept display).
@@ -171,9 +171,9 @@ pub(crate) fn hold(ed: &EditorSession) -> Held {
     }
 }
 
-fn handle_bytes(h: &iced::widget::image::Handle) -> usize {
+fn handle_bytes(h: &readshot_gpui::widget::image::Handle) -> usize {
     match h {
-        iced::widget::image::Handle::Rgba { pixels, .. } => pixels.len(),
+        readshot_gpui::widget::image::Handle::Rgba { pixels, .. } => pixels.len(),
         _ => 0,
     }
 }
@@ -704,7 +704,7 @@ fn land_flatten(ed: &mut EditorSession, request: ComposeRequest, doc: Option<Com
             .install_flattened(&base, &next.annotations, flattened);
         ed.model.flattened_handle()
     } else {
-        iced::widget::image::Handle::from_rgba(
+        readshot_gpui::widget::image::Handle::from_rgba(
             flattened.width(),
             flattened.height(),
             flattened.into_raw(),
@@ -740,7 +740,11 @@ fn render_display_now(ed: &mut EditorSession) {
         ed.model.flattened_handle()
     } else {
         let flat = readshot_core::render(&base, &ed.model.geometry().cover_redactions(&wanted));
-        iced::widget::image::Handle::from_rgba(flat.width(), flat.height(), flat.into_raw())
+        readshot_gpui::widget::image::Handle::from_rgba(
+            flat.width(),
+            flat.height(),
+            flat.into_raw(),
+        )
     };
     ed.set_display(handle, ShownImage::of(base, wanted));
 }
@@ -1499,7 +1503,7 @@ fn land(
     ed: &mut EditorSession,
     coord: Option<&crate::coordinator::CaptureCoordinator>,
     landed: &[LandedStep],
-    composed: Option<iced::widget::image::Handle>,
+    composed: Option<readshot_gpui::widget::image::Handle>,
 ) {
     match composed {
         Some(handle) => ed.install_image(handle),

@@ -1,8 +1,8 @@
 //! Runtime delivery queue for `readshot://` URL events.
 //!
-//! `main.rs` can hand a launch-time URL directly to the iced runtime,
+//! `main.rs` can hand a launch-time URL directly to the GUI runtime,
 //! but macOS delivers later URL opens to an AppKit AppleEvent handler.
-//! That callback runs outside iced's update function, so it only
+//! That callback runs outside readshot-gpui's update function, so it only
 //! parses and queues the action. `runtime::subscription` polls this
 //! queue and feeds actions back through the normal message path.
 
@@ -31,7 +31,7 @@ fn queue() -> &'static Mutex<VecDeque<UrlAction>> {
     ACTIONS.get_or_init(|| Mutex::new(VecDeque::new()))
 }
 
-/// Parse a delivered URL and enqueue the resulting action for iced to
+/// Parse a delivered URL and enqueue the resulting action for readshot-gpui to
 /// drain on its next URL-event tick.
 pub fn deliver_url_string(raw: &str) -> Result<(), UrlParseError> {
     let action = url_scheme::parse(raw)?;
@@ -147,7 +147,7 @@ mod platform {
             .ok_or(UrlEventInstallError::MissingAppleEventManager)?;
 
         // SAFETY: NSAppleEventManager is a Foundation singleton. The
-        // handler registration runs during iced startup on the app
+        // handler registration runs during readshot-gpui startup on the app
         // thread, before URL events are delivered.
         let manager: *mut AnyObject = unsafe { msg_send![manager_class, sharedAppleEventManager] };
         // SAFETY: `manager` is null or the live singleton just returned;

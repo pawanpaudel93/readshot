@@ -74,7 +74,7 @@ mod platform {
             AnyClass::get(SPARKLE_CONTROLLER_CLASS).ok_or(UpdaterError::MissingControllerClass)?;
 
         // SAFETY: Sparkle documents SPUStandardUpdaterController as a
-        // main-thread API. `runtime::start` calls this during iced
+        // main-thread API. `runtime::start` calls this during readshot-gpui
         // daemon startup on the app thread before tray events are
         // processed. We pass nil delegates and keep the updater
         // stopped until the user explicitly picks "Check for
@@ -158,7 +158,7 @@ mod platform {
         // SAFETY: `updater` is a non-null SPUUpdater owned by
         // SPUStandardUpdaterController. The property setter is
         // main-thread-only; every caller of this helper runs from the
-        // iced app thread.
+        // readshot-gpui app thread.
         unsafe {
             let updater: *mut AnyObject = msg_send![controller, updater];
             if !updater.is_null() {

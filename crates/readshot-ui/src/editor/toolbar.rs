@@ -4,7 +4,7 @@
 //! palette and a thickness slider. It publishes [`ToolbarMessage`]s
 //! the composition root maps to [`super::EditorState`] mutations.
 //!
-//! The model and its tested helpers live here, with the iced view
+//! The model and its tested helpers live here, with the GUI view
 //! function that materialises the buttons; the editor window in
 //! `readshot-app` places and styles them.
 

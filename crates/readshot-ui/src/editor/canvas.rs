@@ -1,4 +1,4 @@
-//! Editor canvas — the iced widget that lets the user *make* an
+//! Editor canvas — the GUI widget that lets the user *make* an
 //! annotation by clicking and dragging on the captured image.
 //!
 //! The widget translates mouse events into [`CanvasMessage`] variants
@@ -20,10 +20,10 @@
 //! width — without it the user has no idea what they're about to
 //! commit.
 
-use iced::widget::canvas::{
+use readshot_gpui::widget::canvas::{
     self, Event, Frame, Geometry, LineCap, LineJoin, Path, Stroke, Text as CanvasText,
 };
-use iced::{mouse::Cursor, Color, Point, Rectangle, Renderer, Theme};
+use readshot_gpui::{mouse::Cursor, Color, Point, Rectangle, Theme};
 
 use readshot_core::render::{contrast_ink, BOTH_FILL_ALPHA, FONT_FAMILY};
 use readshot_core::{
@@ -165,7 +165,7 @@ pub enum CanvasMessage {
     DragEscaped,
 }
 
-/// `iced::widget::canvas::Program` impl. Holds the styling parameters
+/// `readshot_gpui::widget::canvas::Program` impl. Holds the styling parameters
 /// (colour + line width) the editor wants to use when an annotation
 /// gets committed, plus the next pin number for `NumberedPin`, and
 /// the size of the underlying base image so cursor-in-canvas can be
@@ -401,7 +401,7 @@ fn base_point_to_canvas(
     ))
 }
 
-impl canvas::Program<CanvasMessage, Theme, Renderer> for EditorCanvas {
+impl canvas::Program<CanvasMessage> for EditorCanvas {
     type State = DrawState;
 
     fn update(
@@ -413,7 +413,9 @@ impl canvas::Program<CanvasMessage, Theme, Renderer> for EditorCanvas {
     ) -> Option<canvas::Action<CanvasMessage>> {
         if self.eyedropper {
             match event {
-                Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)) => {
+                Event::Mouse(readshot_gpui::mouse::Event::ButtonPressed(
+                    readshot_gpui::mouse::Button::Left,
+                )) => {
                     let point = cursor.position_in(bounds)?;
                     let base = canvas_to_base(
                         point,
@@ -429,7 +431,7 @@ impl canvas::Program<CanvasMessage, Theme, Renderer> for EditorCanvas {
                         .and_capture(),
                     );
                 }
-                Event::Mouse(iced::mouse::Event::CursorMoved { .. }) => {
+                Event::Mouse(readshot_gpui::mouse::Event::CursorMoved { .. }) => {
                     let base = cursor.position_in(bounds).and_then(|p| {
                         canvas_to_base(
                             p,
@@ -448,7 +450,9 @@ impl canvas::Program<CanvasMessage, Theme, Renderer> for EditorCanvas {
             }
         }
         match event {
-            Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)) => {
+            Event::Mouse(readshot_gpui::mouse::Event::ButtonPressed(
+                readshot_gpui::mouse::Button::Left,
+            )) => {
                 let point = cursor.position_in(bounds)?;
                 // Reject clicks in the letterbox dead band — the
                 // user clearly didn't mean to annotate empty
@@ -522,7 +526,7 @@ impl canvas::Program<CanvasMessage, Theme, Renderer> for EditorCanvas {
                 };
                 Some(canvas::Action::publish(CanvasMessage::DragStarted).and_capture())
             }
-            Event::Mouse(iced::mouse::Event::CursorMoved { .. }) => match state {
+            Event::Mouse(readshot_gpui::mouse::Event::CursorMoved { .. }) => match state {
                 DrawState::Dragging {
                     anchor,
                     cursor: cur,
@@ -606,7 +610,9 @@ impl canvas::Program<CanvasMessage, Theme, Renderer> for EditorCanvas {
                 }
                 DrawState::Idle => None,
             },
-            Event::Mouse(iced::mouse::Event::ButtonReleased(iced::mouse::Button::Left)) => {
+            Event::Mouse(readshot_gpui::mouse::Event::ButtonReleased(
+                readshot_gpui::mouse::Button::Left,
+            )) => {
                 let prev = std::mem::take(state);
                 match prev {
                     DrawState::Dragging {
@@ -757,8 +763,9 @@ impl canvas::Program<CanvasMessage, Theme, Renderer> for EditorCanvas {
                     DrawState::Idle => None,
                 }
             }
-            Event::Keyboard(iced::keyboard::Event::KeyPressed {
-                key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+            Event::Keyboard(readshot_gpui::keyboard::Event::KeyPressed {
+                key:
+                    readshot_gpui::keyboard::Key::Named(readshot_gpui::keyboard::key::Named::Escape),
                 ..
             }) => {
                 // Any held drag, a Select press included: the runtime
@@ -784,22 +791,21 @@ impl canvas::Program<CanvasMessage, Theme, Renderer> for EditorCanvas {
     /// Paints a *live preview* of the in-progress shape so the user
     /// sees what they're about to commit. Committed annotations are
     /// rendered into the flattened base via `readshot-core::render`
-    /// and shown by a sibling `iced::widget::image`; the canvas only
+    /// and shown by a sibling `readshot_gpui::widget::image`; the canvas only
     /// draws the transient drag.
     fn draw(
         &self,
         state: &Self::State,
-        renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
         cursor: Cursor,
     ) -> Vec<Geometry> {
-        // Cache the tessellated geometry. iced redraws every window on
+        // Cache the tessellated geometry. readshot-gpui redraws every window on
         // each background tick (hotkey/tray/url drains); without this
         // the annotation set would re-tessellate ~20×/sec while idle.
         // The cache auto-invalidates on size change; the editor session
         // clears it on any editor message, so live drags still update.
-        let geometry = self.cache.draw(renderer, bounds.size(), |frame| {
+        let geometry = self.cache.draw(bounds.size(), |frame| {
             let preview_scale =
                 display_scale_for_bounds(bounds, self.image_size, self.display_scale)
                     .unwrap_or(1.0);
@@ -859,7 +865,7 @@ impl canvas::Program<CanvasMessage, Theme, Renderer> for EditorCanvas {
                         rect.width.abs() < 0.5 || rect.height.abs() < 0.5
                     };
                     if degenerate {
-                        // Don't draw anything for sub-pixel drags; iced's
+                        // Don't draw anything for sub-pixel drags; readshot-gpui's
                         // canvas can't represent them and they'd flash on
                         // the first cursor-moved tick anyway.
                     } else {
@@ -867,7 +873,7 @@ impl canvas::Program<CanvasMessage, Theme, Renderer> for EditorCanvas {
                             ToolState::Crop => {
                                 let path = Path::rectangle(
                                     Point::new(rect.x, rect.y),
-                                    iced::Size::new(rect.width, rect.height),
+                                    readshot_gpui::Size::new(rect.width, rect.height),
                                 );
                                 shade_crop_outside(frame, bounds, rect);
                                 stroke_selection(frame, &path, SELECTION_TEAL, 1.5);
@@ -939,7 +945,7 @@ impl canvas::Program<CanvasMessage, Theme, Renderer> for EditorCanvas {
                                 // the user sees what they'd hide.
                                 let path = Path::rectangle(
                                     Point::new(rect.x, rect.y),
-                                    iced::Size::new(rect.width, rect.height),
+                                    readshot_gpui::Size::new(rect.width, rect.height),
                                 );
                                 frame.fill(
                                     &path,
@@ -1016,7 +1022,7 @@ impl canvas::Program<CanvasMessage, Theme, Renderer> for EditorCanvas {
                         frame,
                         &Path::rectangle(
                             Point::new(rect.x, rect.y),
-                            iced::Size::new(rect.width, rect.height),
+                            readshot_gpui::Size::new(rect.width, rect.height),
                         ),
                         SELECTION_TEAL,
                         1.5,
@@ -1084,7 +1090,7 @@ impl canvas::Program<CanvasMessage, Theme, Renderer> for EditorCanvas {
                 .iter()
                 .map(|r| (*r, false))
                 .chain(self.text_hover.map(|r| (r, true)));
-            let mut frame = Frame::new(renderer, bounds.size());
+            let mut frame = Frame::new(bounds.size());
             for (r, hovered) in marks {
                 let Some(r) = r.intersect(visible) else {
                     continue;
@@ -1098,7 +1104,7 @@ impl canvas::Program<CanvasMessage, Theme, Renderer> for EditorCanvas {
                 ) {
                     let path = Path::rectangle(
                         Point::new(rect.x, rect.y),
-                        iced::Size::new(rect.width, rect.height),
+                        readshot_gpui::Size::new(rect.width, rect.height),
                     );
                     let (fill, stroke) = text_mark_colors(hovered);
                     frame.fill(&path, fill);
@@ -1118,7 +1124,7 @@ impl canvas::Program<CanvasMessage, Theme, Renderer> for EditorCanvas {
                     self.image_offset,
                     self.display_scale,
                 ) {
-                    let mut frame = Frame::new(renderer, bounds.size());
+                    let mut frame = Frame::new(bounds.size());
                     draw_loupe(&mut frame, bounds, anchor, loupe);
                     layers.push(frame.into_geometry());
                 }
@@ -1130,22 +1136,22 @@ impl canvas::Program<CanvasMessage, Theme, Renderer> for EditorCanvas {
     /// Tool-aware cursor — crosshair for shape / line / drag tools,
     /// text I-beam for the Text tool, and the default arrow for
     /// Select. Returned cursors only apply while the canvas has the
-    /// pointer; the iced runtime falls back to platform default
+    /// pointer; the GUI runtime falls back to platform default
     /// otherwise.
     fn mouse_interaction(
         &self,
         _state: &Self::State,
         bounds: Rectangle,
         cursor: Cursor,
-    ) -> iced::mouse::Interaction {
+    ) -> readshot_gpui::mouse::Interaction {
         let Some(point) = cursor.position_in(bounds) else {
-            return iced::mouse::Interaction::default();
+            return readshot_gpui::mouse::Interaction::default();
         };
         if canvas_to_image(point, bounds, self.image_size, self.display_scale).is_none() {
-            return iced::mouse::Interaction::default();
+            return readshot_gpui::mouse::Interaction::default();
         }
         if self.eyedropper {
-            return iced::mouse::Interaction::Crosshair;
+            return readshot_gpui::mouse::Interaction::Crosshair;
         }
         let base = canvas_to_base(
             point,
@@ -1167,7 +1173,7 @@ impl canvas::Program<CanvasMessage, Theme, Renderer> for EditorCanvas {
             // A press on the selected magnifier's leader moves it whole,
             // whatever the tool.
             if self.on_selected_magnifier_leader(base, scale) {
-                return iced::mouse::Interaction::Move;
+                return readshot_gpui::mouse::Interaction::Move;
             }
             // Hovering the selected annotation's body offers a move
             // affordance, mirroring the handle cursors above. Hit-test the
@@ -1180,30 +1186,34 @@ impl canvas::Program<CanvasMessage, Theme, Renderer> for EditorCanvas {
                     .as_ref()
                     .is_some_and(|a| annotation_hit_test(a, base, scale))
             {
-                return iced::mouse::Interaction::Move;
+                return readshot_gpui::mouse::Interaction::Move;
             }
         }
 
         match self.active_tool {
-            ToolState::Select => iced::mouse::Interaction::default(),
-            ToolState::Text => iced::mouse::Interaction::Text,
-            _ => iced::mouse::Interaction::Crosshair,
+            ToolState::Select => readshot_gpui::mouse::Interaction::default(),
+            ToolState::Text => readshot_gpui::mouse::Interaction::Text,
+            _ => readshot_gpui::mouse::Interaction::Crosshair,
         }
     }
 }
 
-fn resize_handle_cursor(handle: ResizeHandle) -> iced::mouse::Interaction {
+fn resize_handle_cursor(handle: ResizeHandle) -> readshot_gpui::mouse::Interaction {
     match handle {
-        ResizeHandle::North | ResizeHandle::South => iced::mouse::Interaction::ResizingVertically,
-        ResizeHandle::East | ResizeHandle::West => iced::mouse::Interaction::ResizingHorizontally,
+        ResizeHandle::North | ResizeHandle::South => {
+            readshot_gpui::mouse::Interaction::ResizingVertically
+        }
+        ResizeHandle::East | ResizeHandle::West => {
+            readshot_gpui::mouse::Interaction::ResizingHorizontally
+        }
         ResizeHandle::NorthWest | ResizeHandle::SouthEast => {
-            iced::mouse::Interaction::ResizingDiagonallyDown
+            readshot_gpui::mouse::Interaction::ResizingDiagonallyDown
         }
         ResizeHandle::NorthEast | ResizeHandle::SouthWest => {
-            iced::mouse::Interaction::ResizingDiagonallyUp
+            readshot_gpui::mouse::Interaction::ResizingDiagonallyUp
         }
         ResizeHandle::Start | ResizeHandle::End | ResizeHandle::Bend => {
-            iced::mouse::Interaction::Move
+            readshot_gpui::mouse::Interaction::Move
         }
     }
 }
@@ -1263,7 +1273,7 @@ fn highlighter_preview_stroke_width(line_width: f32, scale: f32) -> f32 {
     preview_stroke_width(line_width.max(12.0), scale)
 }
 
-/// Build an ellipse path approximation using cubic beziers — iced's
+/// Build an ellipse path approximation using cubic beziers — readshot-gpui's
 /// canvas builder doesn't ship a native ellipse primitive (only
 /// circles), but four arcs reconstruct one cleanly enough for a
 /// preview.
@@ -1350,7 +1360,10 @@ fn shade_crop_outside(frame: &mut Frame, bounds: Rectangle, rect: Rectangle) {
         },
     ] {
         if r.width > 0.0 && r.height > 0.0 {
-            let path = Path::rectangle(Point::new(r.x, r.y), iced::Size::new(r.width, r.height));
+            let path = Path::rectangle(
+                Point::new(r.x, r.y),
+                readshot_gpui::Size::new(r.width, r.height),
+            );
             frame.fill(&path, shade);
         }
     }
@@ -1417,7 +1430,7 @@ fn draw_loupe(frame: &mut Frame, bounds: Rectangle, anchor: Point, loupe: &Loupe
         let (cx, cy) = ((i % n) as f32, (i / n) as f32);
         let cell = Path::rectangle(
             Point::new(x + cx * LOUPE_CELL, y + cy * LOUPE_CELL),
-            iced::Size::new(LOUPE_CELL, LOUPE_CELL),
+            readshot_gpui::Size::new(LOUPE_CELL, LOUPE_CELL),
         );
         frame.fill(
             &cell,
@@ -1425,7 +1438,7 @@ fn draw_loupe(frame: &mut Frame, bounds: Rectangle, anchor: Point, loupe: &Loupe
                 .unwrap_or(Color::from_rgba(0.0, 0.0, 0.0, 0.35)),
         );
     }
-    let outline = Path::rectangle(Point::new(x, y), iced::Size::new(side, side));
+    let outline = Path::rectangle(Point::new(x, y), readshot_gpui::Size::new(side, side));
     frame.stroke(
         &outline,
         Stroke::default().with_color(Color::BLACK).with_width(3.0),
@@ -1437,7 +1450,7 @@ fn draw_loupe(frame: &mut Frame, bounds: Rectangle, anchor: Point, loupe: &Loupe
     let mid = (n / 2) as f32 * LOUPE_CELL;
     let centre = Path::rectangle(
         Point::new(x + mid, y + mid),
-        iced::Size::new(LOUPE_CELL, LOUPE_CELL),
+        readshot_gpui::Size::new(LOUPE_CELL, LOUPE_CELL),
     );
     frame.stroke(
         &centre,
@@ -1479,7 +1492,7 @@ fn draw_preview_badge(frame: &mut Frame, bounds: Rectangle, rect: Rectangle, lab
     }
     x = x.clamp(0.0, (bounds.width - badge_w).max(0.0));
 
-    let path = Path::rectangle(Point::new(x, y), iced::Size::new(badge_w, badge_h));
+    let path = Path::rectangle(Point::new(x, y), readshot_gpui::Size::new(badge_w, badge_h));
     frame.fill(&path, Color::from_rgba(0.02, 0.025, 0.035, 0.82));
     frame.stroke(
         &path,
@@ -1491,8 +1504,8 @@ fn draw_preview_badge(frame: &mut Frame, bounds: Rectangle, rect: Rectangle, lab
         content: label,
         position: Point::new(x + 7.0, y + 3.0),
         color: Color::WHITE,
-        size: iced::Pixels(CANVAS_BADGE_TEXT),
-        font: iced::Font::with_name(FONT_FAMILY),
+        size: readshot_gpui::Pixels(CANVAS_BADGE_TEXT),
+        font: readshot_gpui::Font::with_name(FONT_FAMILY),
         ..Default::default()
     });
 }
@@ -1535,7 +1548,10 @@ fn cover_bubble(
     if let Some(r) = base_rect_to_canvas(rect, bounds, image_size, image_offset, display_scale) {
         let (x0, y0) = (r.x.floor(), r.y.floor());
         let (x1, y1) = ((r.x + r.width).ceil(), (r.y + r.height).ceil());
-        let path = Path::rectangle(Point::new(x0, y0), iced::Size::new(x1 - x0, y1 - y0));
+        let path = Path::rectangle(
+            Point::new(x0, y0),
+            readshot_gpui::Size::new(x1 - x0, y1 - y0),
+        );
         frame.fill(&path, BUBBLE_COVER);
     }
 }
@@ -1566,7 +1582,10 @@ fn draw_overlay_annotation(
             // Outward to whole canvas pixels: no sliver left uncovered.
             let (x0, y0) = (r.x.floor(), r.y.floor());
             let (x1, y1) = ((r.x + r.width).ceil(), (r.y + r.height).ceil());
-            let path = Path::rectangle(Point::new(x0, y0), iced::Size::new(x1 - x0, y1 - y0));
+            let path = Path::rectangle(
+                Point::new(x0, y0),
+                readshot_gpui::Size::new(x1 - x0, y1 - y0),
+            );
             if let Some(fill) = fill {
                 frame.fill(&path, fill);
             }
@@ -1615,7 +1634,7 @@ fn draw_annotation_preview(
             {
                 let path = Path::rounded_rectangle(
                     Point::new(r.x, r.y),
-                    iced::Size::new(r.width, r.height),
+                    readshot_gpui::Size::new(r.width, r.height),
                     (style.corner_radius * scale).into(),
                 );
                 paint_shape_preview(frame, &path, *color, *line_width, scale, *style);
@@ -1734,7 +1753,7 @@ fn draw_annotation_preview(
                     frame.fill(
                         &Path::rounded_rectangle(
                             Point::new(r.x, r.y),
-                            iced::Size::new(r.width, r.height),
+                            readshot_gpui::Size::new(r.width, r.height),
                             radius.into(),
                         ),
                         ink,
@@ -1749,14 +1768,14 @@ fn draw_annotation_preview(
                     content: content.clone(),
                     position: point,
                     color: ink,
-                    size: iced::Pixels((*size * scale).max(8.0)),
-                    font: iced::Font {
+                    size: readshot_gpui::Pixels((*size * scale).max(8.0)),
+                    font: readshot_gpui::Font {
                         weight: if style.bold {
-                            iced::font::Weight::Bold
+                            readshot_gpui::font::Weight::Bold
                         } else {
-                            iced::font::Weight::Normal
+                            readshot_gpui::font::Weight::Normal
                         },
-                        ..iced::Font::with_name(FONT_FAMILY)
+                        ..readshot_gpui::Font::with_name(FONT_FAMILY)
                     },
                     ..Default::default()
                 });
@@ -1768,7 +1787,7 @@ fn draw_annotation_preview(
             {
                 let path = Path::rectangle(
                     Point::new(rect.x, rect.y),
-                    iced::Size::new(rect.width, rect.height),
+                    readshot_gpui::Size::new(rect.width, rect.height),
                 );
                 frame.fill(
                     &path,
@@ -1795,9 +1814,10 @@ fn draw_annotation_preview(
                 let hole = Path::new(|b| {
                     b.rectangle(Point::ORIGIN, bounds.size());
                     match shape {
-                        SpotlightShape::Rectangle => {
-                            b.rectangle(Point::new(r.x, r.y), iced::Size::new(r.width, r.height))
-                        }
+                        SpotlightShape::Rectangle => b.rectangle(
+                            Point::new(r.x, r.y),
+                            readshot_gpui::Size::new(r.width, r.height),
+                        ),
                         SpotlightShape::Ellipse => ellipse_path(
                             b,
                             Point::new(r.x + r.width * 0.5, r.y + r.height * 0.5),
@@ -1835,8 +1855,8 @@ fn draw_annotation_preview(
                     content: number.to_string(),
                     position: Point::new(point.x - radius * 0.32, point.y - radius * 0.48),
                     color: Color::WHITE,
-                    size: iced::Pixels((12.0 * scale).max(9.0)),
-                    font: iced::Font::with_name(FONT_FAMILY),
+                    size: readshot_gpui::Pixels((12.0 * scale).max(9.0)),
+                    font: readshot_gpui::Font::with_name(FONT_FAMILY),
                     ..Default::default()
                 });
             }
@@ -1865,10 +1885,9 @@ fn draw_annotation_preview(
                     content: stamp.glyph().to_string(),
                     position: point,
                     color: Color::WHITE,
-                    size: iced::Pixels((radius * if symbol { 1.2 } else { 1.8 }).max(9.0)),
-                    align_x: iced::widget::text::Alignment::Center,
-                    align_y: iced::alignment::Vertical::Center,
-                    shaping: iced::widget::text::Shaping::Advanced,
+                    size: readshot_gpui::Pixels((radius * if symbol { 1.2 } else { 1.8 }).max(9.0)),
+                    align_x: readshot_gpui::widget::text::Alignment::Center,
+                    align_y: readshot_gpui::alignment::Vertical::Center,
                     ..Default::default()
                 });
             }
@@ -1896,7 +1915,7 @@ fn draw_annotation_preview(
                     readshot_core::MagnifierShape::Circle => Path::circle(b, br),
                     readshot_core::MagnifierShape::RoundedSquare => Path::rounded_rectangle(
                         Point::new(b.x - br, b.y - br),
-                        iced::Size::new(br * 2.0, br * 2.0),
+                        readshot_gpui::Size::new(br * 2.0, br * 2.0),
                         readshot_core::magnifier::corner_radius(br).into(),
                     ),
                 };
@@ -1910,7 +1929,6 @@ fn draw_annotation_preview(
                     let mut dashed = stroke;
                     dashed.line_dash = canvas::LineDash {
                         segments: &[6.0, 4.0],
-                        offset: 0,
                     };
                     frame.stroke(
                         &Path::line(Point::new(a.x, a.y), Point::new(e.x, e.y)),
@@ -1926,7 +1944,7 @@ fn draw_annotation_preview(
                 shade_crop_outside(frame, bounds, rect);
                 let path = Path::rectangle(
                     Point::new(rect.x, rect.y),
-                    iced::Size::new(rect.width, rect.height),
+                    readshot_gpui::Size::new(rect.width, rect.height),
                 );
                 stroke_selection(
                     frame,
@@ -1984,10 +2002,7 @@ fn draw_preview_polyline(
     let d = line_geom::dash_pattern(line_width);
     let dash = [d[0] * scale, d[1] * scale];
     if dashed {
-        stroke.line_dash = canvas::LineDash {
-            segments: &dash,
-            offset: 0,
-        };
+        stroke.line_dash = canvas::LineDash { segments: &dash };
     }
     frame.stroke(&path, stroke);
 }
@@ -2022,10 +2037,7 @@ fn paint_shape_preview(
         .with_width((line_width * scale).max(1.0))
         .with_line_join(LineJoin::Round);
     if style.dashed {
-        stroke.line_dash = canvas::LineDash {
-            segments: &dash,
-            offset: 0,
-        };
+        stroke.line_dash = canvas::LineDash { segments: &dash };
     }
     frame.stroke(path, stroke);
 }
@@ -2063,7 +2075,7 @@ fn draw_selection_bounds(frame: &mut Frame, rect: Rectangle) {
     }
     let path = Path::rectangle(
         Point::new(rect.x, rect.y),
-        iced::Size::new(rect.width, rect.height),
+        readshot_gpui::Size::new(rect.width, rect.height),
     );
     stroke_selection(
         frame,
@@ -2250,7 +2262,7 @@ pub fn magnifier_for_drag(
 /// Apply the "hold Shift to constrain" rule to a shape drag's far point.
 /// Rectangle / Ellipse snap to a perfect square (the longer axis wins);
 /// Line / Arrow snap the direction to the nearest 45° increment while
-/// keeping the drawn length. All other tools pass through unchanged. iced
+/// keeping the drawn length. All other tools pass through unchanged. readshot-gpui
 /// 0.14 doesn't deliver keyboard events to canvas widgets, so `shift` is
 /// threaded in from the runtime's global modifier watcher.
 fn constrain_drag(
@@ -2381,7 +2393,7 @@ fn rect_like_from_points(a: PointLike, b: PointLike) -> RectLike {
 mod tests {
     use super::super::style::ToolStyle;
     use super::*;
-    use iced::widget::canvas::Program;
+    use readshot_gpui::widget::canvas::Program;
 
     #[test]
     fn a_long_preview_badge_keeps_even_padding() {
@@ -2536,7 +2548,7 @@ mod tests {
     fn bend_handle_shows_the_move_cursor() {
         assert_eq!(
             resize_handle_cursor(ResizeHandle::Bend),
-            iced::mouse::Interaction::Move
+            readshot_gpui::mouse::Interaction::Move
         );
     }
 
@@ -2953,7 +2965,7 @@ mod tests {
                 bounds,
                 Cursor::Available(Point::new(400.0, 300.0))
             ),
-            iced::mouse::Interaction::Crosshair
+            readshot_gpui::mouse::Interaction::Crosshair
         );
         assert_eq!(
             canvas.mouse_interaction(
@@ -2961,7 +2973,7 @@ mod tests {
                 bounds,
                 Cursor::Available(Point::new(400.0, 120.0))
             ),
-            iced::mouse::Interaction::default()
+            readshot_gpui::mouse::Interaction::default()
         );
     }
 
@@ -2983,12 +2995,14 @@ mod tests {
         let action = canvas
             .update(
                 &mut state,
-                &Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)),
+                &Event::Mouse(readshot_gpui::mouse::Event::ButtonPressed(
+                    readshot_gpui::mouse::Button::Left,
+                )),
                 bounds,
                 Cursor::Available(Point::new(300.0, 280.0)),
             )
             .expect("selected handle press should publish selection message");
-        let (message, _, _) = action.into_inner();
+        let (message, _) = action.into_inner();
 
         assert_eq!(
             state,
@@ -3034,10 +3048,12 @@ mod tests {
             height: 600.0,
         };
         let mut state = DrawState::Idle;
-        let (message, _, _) = canvas
+        let (message, _) = canvas
             .update(
                 &mut state,
-                &Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)),
+                &Event::Mouse(readshot_gpui::mouse::Event::ButtonPressed(
+                    readshot_gpui::mouse::Button::Left,
+                )),
                 bounds,
                 Cursor::Available(Point::new(420.0, 240.0)),
             )
@@ -3087,10 +3103,12 @@ mod tests {
         };
         let selected = with_tool(ToolState::Magnifier);
         let mut state = DrawState::Idle;
-        let (message, _, _) = selected
+        let (message, _) = selected
             .update(
                 &mut state,
-                &Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)),
+                &Event::Mouse(readshot_gpui::mouse::Event::ButtonPressed(
+                    readshot_gpui::mouse::Button::Left,
+                )),
                 bounds,
                 at,
             )
@@ -3108,7 +3126,7 @@ mod tests {
             let canvas = with_tool(tool);
             assert_eq!(
                 canvas.mouse_interaction(&DrawState::Idle, bounds, at),
-                iced::mouse::Interaction::Move,
+                readshot_gpui::mouse::Interaction::Move,
                 "{tool:?}"
             );
         }
@@ -3116,7 +3134,7 @@ mod tests {
         let in_bubble = Cursor::Available(Point::new(200.0 + 2.0 * 160.0, 200.0 + 2.0 * 60.0));
         assert_eq!(
             selected.mouse_interaction(&DrawState::Idle, bounds, in_bubble),
-            iced::mouse::Interaction::Move
+            readshot_gpui::mouse::Interaction::Move
         );
         // Not selected: the leader is click-through, and the tool draws.
         let unselected = EditorCanvas {
@@ -3124,10 +3142,12 @@ mod tests {
             ..test_canvas()
         };
         let mut state = DrawState::Idle;
-        let (message, _, _) = unselected
+        let (message, _) = unselected
             .update(
                 &mut state,
-                &Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)),
+                &Event::Mouse(readshot_gpui::mouse::Event::ButtonPressed(
+                    readshot_gpui::mouse::Button::Left,
+                )),
                 bounds,
                 at,
             )
@@ -3136,7 +3156,7 @@ mod tests {
         assert_eq!(message, Some(CanvasMessage::DragStarted));
         assert_eq!(
             unselected.mouse_interaction(&DrawState::Idle, bounds, at),
-            iced::mouse::Interaction::Crosshair
+            readshot_gpui::mouse::Interaction::Crosshair
         );
     }
 
@@ -3182,7 +3202,7 @@ mod tests {
                 bounds,
                 Cursor::Available(Point::new(300.0, 280.0))
             ),
-            iced::mouse::Interaction::ResizingDiagonallyDown
+            readshot_gpui::mouse::Interaction::ResizingDiagonallyDown
         );
     }
 
@@ -3215,7 +3235,7 @@ mod tests {
                 bounds,
                 Cursor::Available(Point::new(260.0, 250.0))
             ),
-            iced::mouse::Interaction::Move
+            readshot_gpui::mouse::Interaction::Move
         );
         // Canvas (320, 320) → base (60, 60), well outside the rect + the
         // 6px hit tolerance → default arrow.
@@ -3225,7 +3245,7 @@ mod tests {
                 bounds,
                 Cursor::Available(Point::new(320.0, 320.0))
             ),
-            iced::mouse::Interaction::default()
+            readshot_gpui::mouse::Interaction::default()
         );
     }
 
@@ -3309,14 +3329,14 @@ mod tests {
         let action = canvas
             .update(
                 &mut state,
-                &Event::Mouse(iced::mouse::Event::ButtonReleased(
-                    iced::mouse::Button::Left,
+                &Event::Mouse(readshot_gpui::mouse::Event::ButtonReleased(
+                    readshot_gpui::mouse::Button::Left,
                 )),
                 bounds,
                 Cursor::Available(Point::new(300.0, 320.0)),
             )
             .expect("release should publish a message");
-        let (message, _, _) = action.into_inner();
+        let (message, _) = action.into_inner();
         assert_eq!(message, Some(CanvasMessage::Cancelled));
     }
 
@@ -3329,14 +3349,9 @@ mod tests {
             width: 800.0,
             height: 600.0,
         };
-        let escape = Event::Keyboard(iced::keyboard::Event::KeyPressed {
-            key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
-            modified_key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
-            physical_key: iced::keyboard::key::Physical::Unidentified(
-                iced::keyboard::key::NativeCode::Unidentified,
-            ),
-            location: iced::keyboard::Location::Standard,
-            modifiers: iced::keyboard::Modifiers::empty(),
+        let escape = Event::Keyboard(readshot_gpui::keyboard::Event::KeyPressed {
+            key: readshot_gpui::keyboard::Key::Named(readshot_gpui::keyboard::key::Named::Escape),
+            modifiers: readshot_gpui::keyboard::Modifiers::empty(),
             text: None,
             repeat: false,
         });
@@ -3347,7 +3362,7 @@ mod tests {
             tool_at_press: ToolState::Crop,
             cancel_seq: 0,
         };
-        let (message, _, _) = canvas
+        let (message, _) = canvas
             .update(&mut state, &escape, bounds, cursor)
             .expect("escape is handled")
             .into_inner();
@@ -3365,7 +3380,7 @@ mod tests {
                 cancel_seq: 0,
             },
         ] {
-            let (message, _, _) = canvas
+            let (message, _) = canvas
                 .update(&mut live, &escape, bounds, cursor)
                 .expect("escape is handled")
                 .into_inner();
@@ -3373,7 +3388,7 @@ mod tests {
             assert_eq!(live, DrawState::Idle);
         }
         // With nothing live it is a plain Escape.
-        let (message, _, _) = canvas
+        let (message, _) = canvas
             .update(&mut state, &escape, bounds, cursor)
             .expect("escape is handled")
             .into_inner();
@@ -3411,7 +3426,7 @@ mod tests {
                 bounds,
                 Cursor::Available(Point::new(260.0, 250.0))
             ),
-            iced::mouse::Interaction::Move
+            readshot_gpui::mouse::Interaction::Move
         );
         // Canvas (296, 224) → base (48, 12): inside the bbox but far from
         // the stroke → default (the pre-fix bbox test would wrongly show Move).
@@ -3421,7 +3436,7 @@ mod tests {
                 bounds,
                 Cursor::Available(Point::new(296.0, 224.0))
             ),
-            iced::mouse::Interaction::default()
+            readshot_gpui::mouse::Interaction::default()
         );
     }
 
@@ -3442,12 +3457,14 @@ mod tests {
         let action = canvas
             .update(
                 &mut state,
-                &Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)),
+                &Event::Mouse(readshot_gpui::mouse::Event::ButtonPressed(
+                    readshot_gpui::mouse::Button::Left,
+                )),
                 bounds,
                 Cursor::Available(Point::new(300.0, 280.0)),
             )
             .expect("pick");
-        let (message, _, _) = action.into_inner();
+        let (message, _) = action.into_inner();
         // (300, 280) → displayed (100, 80) at 2× → (50, 40) + offset (10, 20).
         assert_eq!(
             message,
@@ -3472,14 +3489,14 @@ mod tests {
         let action = canvas
             .update(
                 &mut state,
-                &Event::Mouse(iced::mouse::Event::CursorMoved {
+                &Event::Mouse(readshot_gpui::mouse::Event::CursorMoved {
                     position: Point::new(300.0, 280.0),
                 }),
                 bounds,
                 Cursor::Available(Point::new(300.0, 280.0)),
             )
             .expect("hover");
-        let (message, _, _) = action.into_inner();
+        let (message, _) = action.into_inner();
         assert_eq!(
             message,
             Some(CanvasMessage::EyedropperHover(PointLike::new(50.0, 40.0)))
@@ -3501,8 +3518,10 @@ mod tests {
         let outside = Point::new(50.0, 50.0);
         let mut state = DrawState::Idle;
         for event in [
-            Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Left)),
-            Event::Mouse(iced::mouse::Event::CursorMoved { position: outside }),
+            Event::Mouse(readshot_gpui::mouse::Event::ButtonPressed(
+                readshot_gpui::mouse::Button::Left,
+            )),
+            Event::Mouse(readshot_gpui::mouse::Event::CursorMoved { position: outside }),
         ] {
             assert!(canvas
                 .update(&mut state, &event, bounds, Cursor::Available(outside))
@@ -3534,7 +3553,7 @@ mod tests {
                 bounds,
                 Cursor::Available(Point::new(400.0, 300.0))
             ),
-            iced::mouse::Interaction::Crosshair
+            readshot_gpui::mouse::Interaction::Crosshair
         );
     }
 

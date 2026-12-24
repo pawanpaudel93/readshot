@@ -20,7 +20,10 @@ pub(super) fn handle_welcome_message(state: &mut App, message: WelcomeMsg) -> Ta
 }
 
 /// `WelcomeMsg::WindowReady`.
-pub(super) fn on_welcome_window_ready(state: &mut App, id: iced::window::Id) -> Task<Message> {
+pub(super) fn on_welcome_window_ready(
+    state: &mut App,
+    id: readshot_gpui::window::Id,
+) -> Task<Message> {
     if !state.welcome.should_show() {
         state.mark_onboarding_completed();
     }
@@ -30,9 +33,9 @@ pub(super) fn on_welcome_window_ready(state: &mut App, id: iced::window::Id) -> 
 /// `WelcomeMsg::KeyPressed`.
 pub(super) fn on_welcome_key_pressed(
     state: &mut App,
-    window: iced::window::Id,
-    key: iced::keyboard::Key,
-    modifiers: iced::keyboard::Modifiers,
+    window: readshot_gpui::window::Id,
+    key: readshot_gpui::keyboard::Key,
+    modifiers: readshot_gpui::keyboard::Modifiers,
 ) -> Task<Message> {
     // Validate the focused window really is the welcome window —
     // the keyboard subscription is global to the daemon.

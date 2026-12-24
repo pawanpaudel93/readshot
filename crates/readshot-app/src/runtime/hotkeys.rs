@@ -381,14 +381,14 @@ pub(crate) fn scroll_escape_globals(state: &App) -> (bool, bool) {
 /// hotkeys (`plain`: esc, `shift`: ⇧esc), so one press is never seen
 /// twice (a doubled ⇧esc would confirm a discard).
 pub(crate) fn scroll_key_message_beside_globals(
-    key: &iced::keyboard::Key,
-    modifiers: iced::keyboard::Modifiers,
+    key: &readshot_gpui::keyboard::Key,
+    modifiers: readshot_gpui::keyboard::Modifiers,
     plain: bool,
     shift: bool,
 ) -> Option<crate::app::Message> {
     if matches!(
         key,
-        iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape)
+        readshot_gpui::keyboard::Key::Named(readshot_gpui::keyboard::key::Named::Escape)
     ) && (if modifiers.shift() { shift } else { plain })
     {
         return None;
@@ -521,12 +521,12 @@ pub(crate) fn global_hotkey_action(
 }
 
 #[cfg(target_os = "macos")]
-pub(crate) fn extra_command_modifier(modifiers: iced::keyboard::Modifiers) -> bool {
+pub(crate) fn extra_command_modifier(modifiers: readshot_gpui::keyboard::Modifiers) -> bool {
     modifiers.control()
 }
 
 #[cfg(not(target_os = "macos"))]
-pub(crate) fn extra_command_modifier(modifiers: iced::keyboard::Modifiers) -> bool {
+pub(crate) fn extra_command_modifier(modifiers: readshot_gpui::keyboard::Modifiers) -> bool {
     modifiers.logo()
 }
 /// The token for the logo key (⌘ on macOS, the Windows / Super key
@@ -542,8 +542,8 @@ const LOGO_TOKEN: &str = if cfg!(target_os = "macos") {
 /// and would record Ctrl+Shift+X as "cmd+ctrl+shift+x", registering
 /// Super+Ctrl+Shift+X instead of the chord the user pressed.
 pub(crate) fn shortcut_string_from_keypress(
-    key: &iced::keyboard::Key,
-    modifiers: iced::keyboard::Modifiers,
+    key: &readshot_gpui::keyboard::Key,
+    modifiers: readshot_gpui::keyboard::Modifiers,
 ) -> Option<String> {
     if !(modifiers.logo() || modifiers.control() || modifiers.alt() || modifiers.shift()) {
         return None;
@@ -567,12 +567,12 @@ pub(crate) fn shortcut_string_from_keypress(
 }
 
 pub(crate) fn shortcut_cancelled_by_keypress(
-    key: &iced::keyboard::Key,
-    modifiers: iced::keyboard::Modifiers,
+    key: &readshot_gpui::keyboard::Key,
+    modifiers: readshot_gpui::keyboard::Modifiers,
 ) -> bool {
     matches!(
         key,
-        iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape)
+        readshot_gpui::keyboard::Key::Named(readshot_gpui::keyboard::key::Named::Escape)
     ) && !modifiers.logo()
         && !modifiers.control()
         && !modifiers.alt()
@@ -584,9 +584,9 @@ pub(crate) fn shortcut_cancelled_by_keypress(
 /// the real key; those intermediate presses must be ignored instead of
 /// being reported as an invalid shortcut (which is what left the recorder
 /// feeling "stuck").
-pub(crate) fn is_modifier_key(key: &iced::keyboard::Key) -> bool {
-    use iced::keyboard::key::Named;
-    use iced::keyboard::Key;
+pub(crate) fn is_modifier_key(key: &readshot_gpui::keyboard::Key) -> bool {
+    use readshot_gpui::keyboard::key::Named;
+    use readshot_gpui::keyboard::Key;
     matches!(
         key,
         Key::Named(
@@ -603,13 +603,13 @@ pub(crate) fn is_modifier_key(key: &iced::keyboard::Key) -> bool {
     )
 }
 
-/// Map an iced key press to the parser token it represents, or `None`
+/// Map a GUI key press to the parser token it represents, or `None`
 /// when the key can't be part of a shortcut. This is the recorder half
 /// of the recorder/parser contract; every token returned here is one
 /// [`readshot_ui::hotkey::parse`] accepts (enforced by the tests below,
 /// cross-checked against [`readshot_ui::hotkey::RECORDABLE_TOKENS`]).
-pub(crate) fn hotkey_token_for_key(key: &iced::keyboard::Key) -> Option<&'static str> {
-    use iced::keyboard::Key;
+pub(crate) fn hotkey_token_for_key(key: &readshot_gpui::keyboard::Key) -> Option<&'static str> {
+    use readshot_gpui::keyboard::Key;
 
     match key {
         Key::Character(c) => {
@@ -669,8 +669,8 @@ fn character_token(ch: char) -> Option<&'static str> {
     })
 }
 
-fn named_key_token(named: iced::keyboard::key::Named) -> Option<&'static str> {
-    use iced::keyboard::key::Named;
+fn named_key_token(named: readshot_gpui::keyboard::key::Named) -> Option<&'static str> {
+    use readshot_gpui::keyboard::key::Named;
     Some(match named {
         Named::Enter => "enter",
         Named::Escape => "escape",
@@ -718,8 +718,8 @@ fn named_key_token(named: iced::keyboard::key::Named) -> Option<&'static str> {
 #[cfg(test)]
 mod recorder_tests {
     use super::*;
-    use iced::keyboard::key::Named;
-    use iced::keyboard::Key;
+    use readshot_gpui::keyboard::key::Named;
+    use readshot_gpui::keyboard::Key;
     use std::collections::BTreeSet;
 
     /// Every `Named` key the recorder is expected to translate. Kept in
@@ -772,7 +772,7 @@ mod recorder_tests {
     fn recorder_emitted_tokens() -> BTreeSet<&'static str> {
         let mut out = BTreeSet::new();
         for ch in ('a'..='z').chain('0'..='9').chain([',']) {
-            if let Some(tok) = hotkey_token_for_key(&Key::Character(ch.to_string().into())) {
+            if let Some(tok) = hotkey_token_for_key(&Key::Character(ch.to_string())) {
                 out.insert(tok);
             }
         }

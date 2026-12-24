@@ -22,7 +22,7 @@ finish-args:
   - --socket=wayland
   - --socket=fallback-x11
   - --share=ipc
-  # GPU access for iced's wgpu renderer.
+  # GPU access for GPUI's renderer.
   - --device=dri
   # xdg-desktop-portal access for ScreenCast capture.
   - --talk-name=org.freedesktop.portal.Desktop

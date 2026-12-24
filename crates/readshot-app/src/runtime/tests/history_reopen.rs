@@ -183,7 +183,7 @@ fn history_app() -> (
     let store = Arc::new(GatedStore::new(root.clone()));
     let mut app = build_app_with_history(Arc::new(FakePermissions::granted()), store.clone());
     app.history_root = Some(root);
-    app.history_window_id = Some(iced::window::Id::unique());
+    app.history_window_id = Some(readshot_gpui::window::Id::unique());
     let record = readshot_core::CaptureRecord::new(chrono::Utc::now(), 40, 20, "d");
     store
         .save(&record, &readshot_core::encode_png(&ramp(40, 20)).unwrap())
@@ -193,9 +193,9 @@ fn history_app() -> (
 }
 
 /// Make an editor of `record` (as History has it) current.
-fn edit_record(app: &mut App, record: &readshot_core::CaptureRecord) -> iced::window::Id {
+fn edit_record(app: &mut App, record: &readshot_core::CaptureRecord) -> readshot_gpui::window::Id {
     let mut ed = crate::editor::EditorSession::from_history(ramp(40, 20), record.clone());
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     ed.window_id = Some(id);
     app.windows.register(id, WindowKind::Editor);
     app.editor = Some(ed);
@@ -1000,7 +1000,7 @@ fn noise_app() -> (
         .unwrap();
     app.history_records = store.list().unwrap();
     let mut ed = crate::editor::EditorSession::from_history(img.clone(), record.clone());
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     ed.window_id = Some(id);
     app.windows.register(id, WindowKind::Editor);
     app.editor = Some(ed);
@@ -1122,7 +1122,7 @@ fn launch_recovery_never_finishes_this_runs_own_redaction() {
     let mut app = build_app_with_history(Arc::new(FakePermissions::granted()), store.clone());
     app.history_root = Some(root);
     let mut ed = crate::editor::EditorSession::from_history(img.clone(), record.clone());
-    ed.window_id = Some(iced::window::Id::unique());
+    ed.window_id = Some(readshot_gpui::window::Id::unique());
     app.editor = Some(ed);
     store.fail_next_commits(1000);
     let outline = Annotation::Rectangle {

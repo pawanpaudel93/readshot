@@ -2,15 +2,15 @@
 //!
 //! Layer responsibilities:
 //!
-//! * [`coordinator::CaptureCoordinator`] — service bag the iced App
+//! * [`coordinator::CaptureCoordinator`] — service bag the GUI App
 //!   calls into. Pure async methods, fully tested via fakes.
 //! * [`permissions`] — typed permission status + per-OS providers.
 //! * [`url_scheme`] — `readshot://...` URL parser.
 //! * [`welcome`] — first-run welcome-window state machine.
 //!
-//! The iced application skeleton lives in `app.rs` and binds these
+//! The GUI application skeleton lives in `app.rs` and binds these
 //! pieces to the GUI runtime. `main.rs` is the binary entry that
-//! constructs the container and starts iced.
+//! constructs the container and starts readshot-gpui.
 
 // Unsafe is only for platform FFI, and each block says why it is
 // sound (AGENTS.md, "Things to avoid").

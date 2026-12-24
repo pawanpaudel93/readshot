@@ -172,11 +172,11 @@ reference.
 
 ## Accessibility
 
-Readshot's graphical interface is built on the iced 0.14 UI toolkit,
-which does not yet expose an accessibility tree. As a result, screen
+Readshot's graphical interface is built on GPUI, the UI toolkit of the
+Zed editor, and does not yet expose an accessibility tree. As a result, screen
 readers such as VoiceOver cannot read the app's buttons, menus, or
-editor controls. This is a toolkit limitation rather than a design
-choice, and it should improve as iced's accessibility support matures.
+editor controls. This is a limitation of the current build rather
+than a design choice.
 
 Every capture and OCR feature is also available from the command line,
 which does work with screen readers:

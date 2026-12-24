@@ -4,7 +4,7 @@
 //! colour brand mark elsewhere), registers it as a tray icon with the
 //! app's menu (Capture, Capture Window on macOS, Scrolling Capture, Retake Last Region, History,
 //! Settings, Check for Updates and About Readshot on macOS, Quit), and
-//! exposes a non-blocking [`TrayController::drain`] that the iced
+//! exposes a non-blocking [`TrayController::drain`] that the GUI
 //! runtime polls every few ms to surface tray + menu events as typed
 //! actions. A left-click on
 //! the icon itself fires Capture too, matching the muscle memory of
@@ -13,7 +13,7 @@
 //! ## macOS specifics
 //!
 //! tray-icon must be constructed on the main thread (the one that owns
-//! the NSApplication run loop). iced 0.14's daemon runs on the main
+//! the NSApplication run loop). readshot-gpui's daemon runs on the main
 //! thread, so calling [`install`] from `runtime::start` is correct.
 //!
 //! ## Tests
@@ -278,6 +278,11 @@ impl TrayController {
         let mut saw_menu_action = false;
         // Menu clicks are the primary intent surface. We map every
         // delivered MenuEvent through our id table.
+        // GTK has no event loop of its own here; each tick runs what is due.
+        #[cfg(target_os = "linux")]
+        while gtk::events_pending() {
+            gtk::main_iteration_do(false);
+        }
         while let Ok(event) = MenuEvent::receiver().try_recv() {
             if let Some(action) = self.menu_ids.get(&event.id).copied() {
                 saw_menu_action = true;
@@ -322,6 +327,12 @@ fn tray_icon_event_action(
 /// accelerator). `hotkey_label` is the already-pretty-printed shortcut
 /// (for the tray tooltip).
 pub fn install(raw_hotkey: Option<&str>, hotkey_label: Option<&str>) -> Option<TrayController> {
+    // The menu is a GTK one on Linux, and nothing else starts GTK.
+    #[cfg(target_os = "linux")]
+    if let Err(e) = gtk::init() {
+        tracing::warn!(target: readshot_core::log::cat::TRAY, "no tray icon, GTK did not start: {e}");
+        return None;
+    }
     let icon = match tray_icon_image() {
         Ok(i) => i,
         Err(e) => {
@@ -342,7 +353,7 @@ pub fn install(raw_hotkey: Option<&str>, hotkey_label: Option<&str>) -> Option<T
     // ⌘Y / ⌘, only render as hint text in the menu — muda doesn't
     // dispatch them globally because the tray menu isn't the focused
     // surface. The actual keyboard handling lives in the main window
-    // via iced; these accelerators exist only to display the shortcut
+    // via readshot-gpui; these accelerators exist only to display the shortcut
     // alongside the menu entry, matching native macOS apps.
     #[cfg(target_os = "macos")]
     let cmd_mod = Modifiers::META;

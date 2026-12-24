@@ -117,7 +117,7 @@ pub(super) fn on_popover_closed(state: &mut App) -> Task<Message> {
 }
 
 /// `EditorMsg::WindowReady`.
-pub(super) fn on_window_ready(state: &mut App, id: iced::window::Id) -> Task<Message> {
+pub(super) fn on_window_ready(state: &mut App, id: readshot_gpui::window::Id) -> Task<Message> {
     if let Some(ed) = &mut state.editor {
         ed.window_id = Some(id);
     }

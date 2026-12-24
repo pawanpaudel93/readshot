@@ -1,12 +1,12 @@
 //! Live canvas preview of Beautify. The export is
 //! `readshot_core::beautify::render`; the preview approximates it with
-//! iced containers (padding, background, radius, shadow) so slider drags
+//! readshot-gpui containers (padding, background, radius, shadow) so slider drags
 //! never re-render pixels. Geometry comes from the same
 //! `beautify::output_geometry`, so sizes and placement match the export.
 
-use iced::widget::container;
-use iced::{Color, Shadow, Vector};
 use readshot_core::beautify::{output_geometry, Background, BeautifySettings};
+use readshot_gpui::widget::container;
+use readshot_gpui::{Color, Shadow, Vector};
 
 pub(crate) fn rgba_color(rgba: [u8; 4]) -> Color {
     Color::from_rgba8(rgba[0], rgba[1], rgba[2], rgba[3] as f32 / 255.0)
@@ -25,7 +25,7 @@ pub(crate) struct PreviewMetrics {
     pub output_w: f32,
     pub output_h: f32,
     /// Space around the image inside the output, displayed px.
-    pub pad: iced::Padding,
+    pub pad: readshot_gpui::Padding,
 }
 
 /// Fit scales the whole output into `available`; an explicit zoom is in
@@ -34,7 +34,7 @@ pub(crate) fn preview_metrics(
     image_w: u32,
     image_h: u32,
     s: &BeautifySettings,
-    available: iced::Size,
+    available: readshot_gpui::Size,
     explicit_zoom: Option<f32>,
 ) -> PreviewMetrics {
     let g =
@@ -59,7 +59,7 @@ pub(crate) fn preview_metrics(
         out_scale,
         output_w: (g.width as f32 * out_scale).max(1.0),
         output_h: (g.height as f32 * out_scale).max(1.0),
-        pad: iced::Padding {
+        pad: readshot_gpui::Padding {
             top: g.image_y as f32 * out_scale,
             left: g.image_x as f32 * out_scale,
             right: right * out_scale,
@@ -68,12 +68,12 @@ pub(crate) fn preview_metrics(
     }
 }
 
-pub(crate) fn background_color_or_gradient(bg: Background) -> Option<iced::Background> {
+pub(crate) fn background_color_or_gradient(bg: Background) -> Option<readshot_gpui::Background> {
     match bg {
         Background::Transparent => None,
         Background::Solid { rgba } => Some(rgba_color(rgba).into()),
         Background::Gradient { gradient } => Some(
-            iced::gradient::Linear::new(iced::Radians(std::f32::consts::PI))
+            readshot_gpui::gradient::Linear::new(readshot_gpui::Radians(std::f32::consts::PI))
                 .add_stop(0.0, rgba_color(gradient.top))
                 .add_stop(1.0, rgba_color(gradient.bottom))
                 .into(),
@@ -90,7 +90,7 @@ pub(crate) fn beautify_canvas_style(s: &BeautifySettings, out_scale: f32) -> con
     });
     container::Style {
         background: background_color_or_gradient(s.background),
-        border: iced::Border {
+        border: readshot_gpui::Border {
             radius: ((s.corner_radius + s.padding / 3) as f32 * out_scale).into(),
             ..Default::default()
         },
@@ -103,7 +103,7 @@ pub(crate) fn beautify_canvas_style(s: &BeautifySettings, out_scale: f32) -> con
 pub(crate) fn beautify_image_style(s: &BeautifySettings, out_scale: f32) -> container::Style {
     container::Style {
         background: s.mat.map(|rgba| rgba_color(rgba).into()),
-        border: iced::Border {
+        border: readshot_gpui::Border {
             radius: (s.corner_radius as f32 * out_scale).into(),
             color: s.border.map(rgba_color).unwrap_or(Color::TRANSPARENT),
             width: if s.border.is_some() { 1.0 } else { 0.0 },
@@ -123,21 +123,27 @@ mod tests {
             400,
             200,
             &BuiltinPreset::None.settings(),
-            iced::Size::new(800.0, 800.0),
+            readshot_gpui::Size::new(800.0, 800.0),
             None,
         );
         assert_eq!(m.scale, 2.0);
         assert_eq!((m.output_w, m.output_h), (800.0, 400.0));
-        assert_eq!(m.pad, iced::Padding::ZERO);
+        assert_eq!(m.pad, readshot_gpui::Padding::ZERO);
     }
 
     #[test]
     fn fit_includes_the_frame_and_explicit_zoom_is_image_pixels() {
         let s = BuiltinPreset::Minimal.settings(); // pad 24 → 448 × 248 output
-        let fit = preview_metrics(400, 200, &s, iced::Size::new(448.0, 448.0), None);
+        let fit = preview_metrics(400, 200, &s, readshot_gpui::Size::new(448.0, 448.0), None);
         assert_eq!(fit.out_scale, 1.0);
         assert_eq!(fit.pad.left, 24.0);
-        let zoomed = preview_metrics(400, 200, &s, iced::Size::new(100.0, 100.0), Some(2.0));
+        let zoomed = preview_metrics(
+            400,
+            200,
+            &s,
+            readshot_gpui::Size::new(100.0, 100.0),
+            Some(2.0),
+        );
         assert_eq!(zoomed.scale, 2.0);
         assert_eq!(zoomed.output_w, 896.0);
     }
@@ -146,7 +152,13 @@ mod tests {
     fn social_downscale_keeps_the_canvas_mapping_on_the_image() {
         let mut s = BuiltinPreset::Minimal.settings();
         s.canvas = CanvasSize::Social;
-        let m = preview_metrics(4000, 1000, &s, iced::Size::new(1200.0, 675.0), None);
+        let m = preview_metrics(
+            4000,
+            1000,
+            &s,
+            readshot_gpui::Size::new(1200.0, 675.0),
+            None,
+        );
         // The image is shown at its exported size (1152 px wide at out_scale 1).
         assert!((m.out_scale - 1.0).abs() < 1e-6);
         assert!((m.scale - 1152.0 / 4000.0).abs() < 1e-6);

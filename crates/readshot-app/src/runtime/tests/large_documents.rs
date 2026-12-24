@@ -364,7 +364,7 @@ fn a_dropped_drag_stays_dropped_when_its_window_loses_focus() {
     app.editor = Some(ed);
     let depth = app.editor.as_ref().unwrap().model.undo_depth();
     apply_resize_width(&mut app, "80");
-    let a = iced::window::Id::unique();
+    let a = readshot_gpui::window::Id::unique();
     let redaction = Annotation::Pixelate {
         rect: RectLike::new(5.0, 2.0, 6.0, 4.0),
         block_size: 4.0,
@@ -418,7 +418,7 @@ fn a_drag_whose_release_never_came_refuses_no_later_commit() {
     use readshot_ui::CanvasMessage;
     let mut app = build_app(Arc::new(FakePermissions::granted()));
     app.editor = Some(crate::editor::EditorSession::new(solid(40, 20)));
-    let a = iced::window::Id::unique();
+    let a = readshot_gpui::window::Id::unique();
     let pin = Annotation::NumberedPin {
         origin: PointLike::new(5.0, 5.0),
         number: 1,
@@ -665,7 +665,7 @@ fn a_select_drag_around_a_landing_resize_keeps_redactions_in_the_new_frame() {
 fn a_released_gap_drag_is_synced_to_history_when_the_window_closes() {
     let (_dir, store, mut app) = redacted_history_editor();
     let coord = app.coordinator.clone();
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     {
         let ed = app.editor.as_mut().unwrap();
         ed.window_id = Some(id);
@@ -1319,7 +1319,7 @@ fn a_dragged_redaction_shows_its_real_effect_when_the_document_renders_here() {
             &ed.model.geometry().cover_redactions(ed.model.annotations()),
         );
         match &ed.image_handle {
-            iced::widget::image::Handle::Rgba { pixels, .. } => {
+            readshot_gpui::widget::image::Handle::Rgba { pixels, .. } => {
                 assert_eq!(&pixels[..], expected.as_raw().as_slice())
             }
             other => panic!("expected pixels, got {other:?}"),
@@ -1414,16 +1414,16 @@ fn rotate_flip_undo_and_redo_on_a_large_document_queue_and_land_in_order() {
     );
     // ⌘[ ⌘] ⌘Z ⇧⌘Z arrive as keys while the rotate composes: each
     // queues behind it, none settles it.
-    let window = iced::window::Id::unique();
+    let window = readshot_gpui::window::Id::unique();
     app.editor.as_mut().unwrap().window_id = Some(window);
     let key = |c: &str, shift: bool| {
         let mut modifiers = command_modifiers();
         if shift {
-            modifiers.insert(iced::keyboard::Modifiers::SHIFT);
+            modifiers.insert(readshot_gpui::keyboard::Modifiers::SHIFT);
         }
         Message::Editor(EditorMsg::KeyPressed {
             window,
-            key: iced::keyboard::Key::Character(c.into()),
+            key: readshot_gpui::keyboard::Key::Character(c.into()),
             modifiers,
             status_ignored: true,
         })
@@ -1796,7 +1796,7 @@ fn a_crop_on_a_large_document_shows_the_previous_render_cut_to_its_frame() {
     assert_eq!(
         part,
         Some(Some(super::super::view::ShownPart {
-            region: iced::Rectangle {
+            region: readshot_gpui::Rectangle {
                 x: 10,
                 y: 5,
                 width: 20,
@@ -1949,17 +1949,17 @@ fn a_new_gap_drag_after_a_release_keeps_the_released_value_with_its_compose() {
 
 #[test]
 fn bare_modifiers_and_zoom_keys_never_settle_pending_steps() {
-    use iced::keyboard::{key::Named, Key};
+    use readshot_gpui::keyboard::{key::Named, Key};
     let mut app = build_app(Arc::new(FakePermissions::granted()));
     large_editor(&mut app);
-    let window = iced::window::Id::unique();
+    let window = readshot_gpui::window::Id::unique();
     app.editor.as_mut().unwrap().window_id = Some(window);
     let _ = update(
         &mut app,
         Message::Editor(EditorMsg::Image(ImageMsg::Rotate { clockwise: true })),
     );
     let before = composes(&app);
-    // ⌘ and ⇧ alone (as winit sends them before ⌘Z / ⇧⌘Z), then ⌘=.
+    // ⌘ and ⇧ alone (as they arrive before ⌘Z / ⇧⌘Z), then ⌘=.
     for key in [
         Key::Named(Named::Super),
         Key::Named(Named::Shift),
@@ -2106,7 +2106,7 @@ fn a_dragged_redaction_left_out_of_the_render_covers_the_bubble_magnifying_it() 
             // ...so its bubble magnifies the source unredacted.
             let present =
                 readshot_core::render(&ed.model.shared_base(), &ed.model.drawn_annotations());
-            let iced::widget::image::Handle::Rgba { pixels, .. } = &ed.image_handle else {
+            let readshot_gpui::widget::image::Handle::Rgba { pixels, .. } = &ed.image_handle else {
                 panic!("expected pixels");
             };
             let at = |x: u32, y: u32| (y * 40 + x) as usize * 4;
@@ -2216,10 +2216,10 @@ fn a_large_select_release_draws_the_moved_annotation_until_rendered() {
 
 #[test]
 fn esc_during_a_held_large_gap_drag_never_composes_its_value() {
-    use iced::keyboard::{key::Named, Key};
+    use readshot_gpui::keyboard::{key::Named, Key};
     let mut app = build_app(Arc::new(FakePermissions::granted()));
     let (depth, session) = gap_drag_composing(&mut app);
-    let window = iced::window::Id::unique();
+    let window = readshot_gpui::window::Id::unique();
     app.editor.as_mut().unwrap().window_id = Some(window);
     let first = finish_compose(&app);
     let _ = update(&mut app, first);
@@ -2359,7 +2359,7 @@ fn a_large_editor_opens_on_a_placeholder_and_renders_off_the_ui_thread() {
     assert!(!ed.model.has_flattened(), "nothing rendered");
     assert!(ed.shown.scale < 1.0);
     match &ed.image_handle {
-        iced::widget::image::Handle::Rgba { width, height, .. } => {
+        readshot_gpui::widget::image::Handle::Rgba { width, height, .. } => {
             assert!(*width <= crate::editor::PLACEHOLDER_MAX_SIDE);
             assert!(*height <= crate::editor::PLACEHOLDER_MAX_SIDE);
         }
@@ -2404,7 +2404,7 @@ fn a_placeholder_is_cut_to_a_crop_frame_at_its_own_scale() {
     assert_eq!(
         part,
         Some(Some(super::super::view::ShownPart {
-            region: iced::Rectangle {
+            region: readshot_gpui::Rectangle {
                 x: 400,
                 y: 200,
                 width: 800,
@@ -2481,7 +2481,7 @@ fn ui_thread_time_of_rotate_and_undo_at_96_mp() {
 fn discard_abandons_a_queued_step_and_frees_nothing_here() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
     large_editor(&mut app);
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     app.editor.as_mut().unwrap().window_id = Some(id);
     let _ = update(
         &mut app,
@@ -2514,7 +2514,7 @@ fn discard_abandons_a_queued_step_and_frees_nothing_here() {
 fn closing_the_editor_mid_compose_never_composes_here_and_still_syncs_history() {
     let (_dir, store, mut app) = redacted_history_editor();
     let coord = app.coordinator.clone();
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     {
         let ed = app.editor.as_mut().unwrap();
         ed.window_id = Some(id);
@@ -2565,7 +2565,7 @@ fn a_retiring_editors_late_sync_never_unredacts_a_newer_scrub() {
         img.clone(),
         record.clone(),
     ));
-    let id_a = iced::window::Id::unique();
+    let id_a = readshot_gpui::window::Id::unique();
     a.window_id = Some(id_a);
     app.editor = Some(a);
     let _ = update(
@@ -2581,7 +2581,7 @@ fn a_retiring_editors_late_sync_never_unredacts_a_newer_scrub() {
     let stored = store.list().unwrap().into_iter().next().unwrap();
     let _ = super::super::history_ops::open_reopened(&mut app, (img.clone(), stored), None);
     assert_eq!(app.retiring_editors.len(), 1, "A still finishes");
-    let id_b = iced::window::Id::unique();
+    let id_b = readshot_gpui::window::Id::unique();
     {
         let coord = app.coordinator.clone();
         let b = app.editor.as_mut().unwrap();
@@ -2615,7 +2615,7 @@ fn a_retiring_editors_late_sync_never_unredacts_a_newer_scrub() {
 fn undo_through_the_hex_field_check_queues_behind_a_large_step() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
     large_editor(&mut app);
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     app.editor.as_mut().unwrap().window_id = Some(id);
     app.preferences.editor_panel_tab = crate::editor::PanelTab::Beautify.id().to_string();
     app.preferences.editor_panel_open = true;
@@ -2626,7 +2626,11 @@ fn undo_through_the_hex_field_check_queues_behind_a_large_step() {
     let before = composes(&app);
     let _ = update(
         &mut app,
-        key_press(id, iced::keyboard::Key::Character("z".into()), true),
+        key_press(
+            id,
+            readshot_gpui::keyboard::Key::Character("z".into()),
+            true,
+        ),
     );
     for field_focused in [true, false] {
         let sid = app.editor.as_ref().unwrap().session_id;
@@ -2667,7 +2671,7 @@ fn reopening_a_record_waits_for_its_composing_editor_and_keeps_a_redone_redactio
         img.clone(),
         record.clone(),
     ));
-    let id_a = iced::window::Id::unique();
+    let id_a = readshot_gpui::window::Id::unique();
     a.window_id = Some(id_a);
     app.windows.register(id_a, WindowKind::Editor);
     app.editor = Some(a);
@@ -2900,7 +2904,7 @@ fn a_reopen_waits_for_every_write_of_the_record_with_no_timeout() {
     });
     let mut app = build_app_with_history(Arc::new(FakePermissions::granted()), store.clone());
     app.history_root = Some(root.clone());
-    app.history_window_id = Some(iced::window::Id::unique());
+    app.history_window_id = Some(readshot_gpui::window::Id::unique());
     let img = ramp(40, 20);
     let record = readshot_core::CaptureRecord::new(chrono::Utc::now(), 40, 20, "d");
     store
@@ -2908,7 +2912,7 @@ fn a_reopen_waits_for_every_write_of_the_record_with_no_timeout() {
         .unwrap();
     app.history_records = store.list().unwrap();
     let mut a = crate::editor::EditorSession::from_history(img, record.clone());
-    let id_a = iced::window::Id::unique();
+    let id_a = readshot_gpui::window::Id::unique();
     a.window_id = Some(id_a);
     app.windows.register(id_a, WindowKind::Editor);
     app.editor = Some(a);
@@ -2981,9 +2985,9 @@ fn a_reopen_waits_for_every_write_of_the_record_with_no_timeout() {
     assert_eq!(stored.annotation_model.len(), 1, "B's edit is stored");
 }
 
-fn dirty_editor(app: &mut App) -> iced::window::Id {
+fn dirty_editor(app: &mut App) -> readshot_gpui::window::Id {
     let mut ed = crate::editor::EditorSession::new(solid(30, 30));
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     ed.window_id = Some(id);
     app.windows.register(id, WindowKind::Editor);
     ed.model.commit_annotation(rect_at(3.0).remove(0));
@@ -2997,7 +3001,7 @@ fn dirty_editor(app: &mut App) -> iced::window::Id {
 #[test]
 fn a_deferred_open_asks_before_replacing_unsaved_work() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
-    app.history_window_id = Some(iced::window::Id::unique());
+    app.history_window_id = Some(readshot_gpui::window::Id::unique());
     let record = readshot_core::CaptureRecord::new(chrono::Utc::now(), 40, 20, "d");
     app.awaiting_reopen = Some(record.id);
     let c = dirty_editor(&mut app);
@@ -3038,7 +3042,7 @@ fn a_deferred_open_asks_before_replacing_unsaved_work() {
 fn a_deferred_open_is_cancelled_when_history_closed() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
     let record = readshot_core::CaptureRecord::new(chrono::Utc::now(), 40, 20, "d");
-    let history = iced::window::Id::unique();
+    let history = readshot_gpui::window::Id::unique();
     app.windows.register(history, WindowKind::History);
     app.history_window_id = Some(history);
     app.awaiting_reopen = Some(record.id);
@@ -3062,7 +3066,7 @@ fn a_deferred_open_is_cancelled_when_history_closed() {
 #[test]
 fn a_failed_reopen_shows_why_and_what_wasnt_saved() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
-    app.history_window_id = Some(iced::window::Id::unique());
+    app.history_window_id = Some(readshot_gpui::window::Id::unique());
     let id = readshot_core::Uuid::new_v4();
     app.awaiting_reopen = Some(id);
     let _ = update(
@@ -3091,14 +3095,14 @@ fn reopening_the_open_record_asks_before_dropping_beautify() {
     let store = Arc::new(readshot_core::FsHistoryStore::new(dir.path().join("h")));
     let mut app = build_app_with_history(Arc::new(FakePermissions::granted()), store.clone());
     app.history_root = Some(dir.path().join("h"));
-    app.history_window_id = Some(iced::window::Id::unique());
+    app.history_window_id = Some(readshot_gpui::window::Id::unique());
     let img = ramp(40, 20);
     let record = readshot_core::CaptureRecord::new(chrono::Utc::now(), 40, 20, "d");
     store
         .save(&record, &readshot_core::encode_png(&img).unwrap())
         .unwrap();
     let mut a = crate::editor::EditorSession::from_history(img, record.clone());
-    a.window_id = Some(iced::window::Id::unique());
+    a.window_id = Some(readshot_gpui::window::Id::unique());
     a.model.set_beautify(BuiltinPreset::Soft.settings());
     app.editor = Some(a);
     let _ = update(
@@ -3130,7 +3134,7 @@ fn an_uninstall_that_keeps_history_lands_a_redaction_still_composing() {
         .save(&record, &readshot_core::encode_png(&img).unwrap())
         .unwrap();
     let mut ed = async_compose(crate::editor::EditorSession::from_history(img, record));
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     ed.window_id = Some(id);
     app.windows.register(id, WindowKind::Editor);
     app.editor = Some(ed);

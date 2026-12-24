@@ -8,10 +8,10 @@ use super::*;
 use std::collections::BTreeSet;
 use std::ops::Range;
 
-use iced::widget::{
+use readshot_gpui::widget::{
     column, container, mouse_area, pick_list, row, scrollable, text, toggler, Space,
 };
-use iced::{Alignment, Color, Element, Length, Task, Theme};
+use readshot_gpui::{Alignment, Color, Element, Length, Task, Theme};
 
 use crate::app::{App, Message};
 use crate::editor::{EditorSession, EditorToastAction, TextRecognition};
@@ -958,9 +958,9 @@ fn recognizing_view<'a>(ed: &EditorSession, reduce_motion: bool) -> Element<'a, 
                         }
                         .into(),
                     ),
-                    border: iced::Border {
+                    border: readshot_gpui::Border {
                         radius: R_CHIP.into(),
-                        ..iced::Border::default()
+                        ..readshot_gpui::Border::default()
                     },
                     ..container::Style::default()
                 }
@@ -974,7 +974,7 @@ fn redact_card_style(theme: &Theme) -> container::Style {
     let p = palette_for(theme);
     container::Style {
         background: Some(Color { a: 0.08, ..p.warn }.into()),
-        border: iced::Border {
+        border: readshot_gpui::Border {
             radius: R_GROUP.into(),
             width: 1.0,
             color: Color { a: 0.35, ..p.warn },
@@ -986,9 +986,9 @@ fn redact_card_style(theme: &Theme) -> container::Style {
 fn chip_style(theme: &Theme) -> container::Style {
     container::Style {
         background: Some(palette_for(theme).hover.into()),
-        border: iced::Border {
+        border: readshot_gpui::Border {
             radius: R_GROUP.into(),
-            ..iced::Border::default()
+            ..readshot_gpui::Border::default()
         },
         ..container::Style::default()
     }
@@ -1148,7 +1148,7 @@ pub(crate) fn line_row_style(theme: &Theme, selected: bool, hovered: bool) -> co
         } else {
             None
         },
-        border: iced::Border {
+        border: readshot_gpui::Border {
             radius: R_CHIP.into(),
             width: if selected { SELECTED_OUTLINE } else { 0.0 },
             color: if selected {
@@ -1187,19 +1187,17 @@ fn line_row<'a>(
 ) -> Element<'a, Message> {
     let ink = if hovered || selected { p.t1 } else { p.t2 };
     let mark_bg = Color { a: 0.16, ..p.warn };
-    let spans: Vec<iced::widget::text::Span<'a, (), iced::Font>> =
-        line_spans(&line.text, marks, redacted)
-            .into_iter()
-            .map(|(segment, run)| {
-                let s = iced::widget::span(segment);
-                match run {
-                    Run::Plain => s.color(ink),
-                    Run::Marked => s.color(ink).underline(true).background(mark_bg),
-                    Run::Redacted => s.color(p.t3),
-                }
-            })
-            .collect();
-    let mut inner = row![iced::widget::rich_text(spans)
+    let spans = line_spans(&line.text, marks, redacted)
+        .into_iter()
+        .map(|(segment, run)| {
+            let s = readshot_gpui::widget::span(segment);
+            match run {
+                Run::Plain => s.color(ink),
+                Run::Marked => s.color(ink).underline(true).background(mark_bg),
+                Run::Redacted => s.color(p.t3),
+            }
+        });
+    let mut inner = row![readshot_gpui::widget::rich_text(spans)
         .size(TYPE_CAPTION)
         .width(Length::Fill)]
     .spacing(SP2)
@@ -1211,7 +1209,7 @@ fn line_row<'a>(
                 .style(chip_style),
             "Copied as ████",
             None,
-            iced::widget::tooltip::Position::Top,
+            readshot_gpui::widget::tooltip::Position::Top,
         ));
     }
     // The Redact button sits over the row's trailing edge; the text keeps
@@ -1224,7 +1222,7 @@ fn line_row<'a>(
         8.0
     };
     let content = container(inner)
-        .padding(iced::Padding {
+        .padding(readshot_gpui::Padding {
             top: 6.0,
             bottom: 6.0,
             left: 8.0,
@@ -1233,7 +1231,7 @@ fn line_row<'a>(
         .width(Length::Fill)
         .style(move |theme: &Theme| line_row_style(theme, selected, hovered));
     let body: Element<'a, Message> = if redact_button {
-        iced::widget::stack![
+        readshot_gpui::widget::stack![
             content,
             container(tooltip_with_key(
                 bar_button(
@@ -1246,7 +1244,7 @@ fn line_row<'a>(
                 ),
                 "Redact This Line",
                 Some("R"),
-                iced::widget::tooltip::Position::Top,
+                readshot_gpui::widget::tooltip::Position::Top,
             ))
             .width(Length::Fill)
             .align_x(Alignment::End)
@@ -1263,7 +1261,7 @@ fn line_row<'a>(
         .on_press(Message::Editor(EditorMsg::TextPanel(
             TextPanelMsg::LineClicked(index),
         )))
-        .interaction(iced::mouse::Interaction::Pointer)
+        .interaction(readshot_gpui::mouse::Interaction::Pointer)
         .into()
 }
 
@@ -1328,7 +1326,9 @@ fn lines_view<'a>(
     }
     col = col.push(header).push(
         scrollable(list)
-            .id(iced::widget::Id::new(super::key_focus::TEXT_LINES_ID))
+            .id(readshot_gpui::widget::Id::new(
+                super::key_focus::TEXT_LINES_ID,
+            ))
             .height(Length::Fill),
     );
     if !doc.positioned {

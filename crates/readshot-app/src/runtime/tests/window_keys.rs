@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::app::SettingsFocus;
-use iced::keyboard::{key::Named, Key, Modifiers};
+use readshot_gpui::keyboard::{key::Named, Key, Modifiers};
 
 fn hist(m: Option<Message>) -> Option<HistoryKeyboardAction> {
     match m {
@@ -18,7 +18,7 @@ fn hist(m: Option<Message>) -> Option<HistoryKeyboardAction> {
 
 #[test]
 fn history_reveal_pin_copy_visible_and_clear_all_have_keys() {
-    let w = iced::window::Id::unique();
+    let w = readshot_gpui::window::Id::unique();
     let cmd = command_modifiers();
     let ch = |c: &str| Key::Character(c.into());
     // ⌥⌘ on macOS, Ctrl+Shift elsewhere (Ctrl+Alt is AltGr).
@@ -94,7 +94,7 @@ fn history_reveal_pin_copy_visible_and_clear_all_have_keys() {
 #[test]
 fn clear_all_arms_then_confirms_and_esc_cancels_it() {
     let (_dir, _store, mut app, _newer, _older) = app_with_two_saved_records();
-    let w = iced::window::Id::unique();
+    let w = readshot_gpui::window::Id::unique();
     app.history_window_id = Some(w);
     let clear = Message::History(HistoryMsg::KeyboardShortcut(
         w,
@@ -132,7 +132,13 @@ fn moving_past_the_page_shows_more() {
     );
 }
 
-fn settings_key(app: &mut App, id: iced::window::Id, key: Key, m: Modifiers, captured: bool) {
+fn settings_key(
+    app: &mut App,
+    id: readshot_gpui::window::Id,
+    key: Key,
+    m: Modifiers,
+    captured: bool,
+) {
     let _ = update(
         app,
         Message::Settings(SettingsMsg::KeyPressed {
@@ -410,7 +416,7 @@ fn welcome_restart_and_reset_permission_have_keys() {
 /// Every History chord is distinct, and none is Ctrl+Alt off macOS.
 #[test]
 fn history_chords_are_unique_and_avoid_ctrl_alt() {
-    let w = iced::window::Id::unique();
+    let w = readshot_gpui::window::Id::unique();
     let cmd = command_modifiers();
     let ch = |c: &str| Key::Character(c.into());
     let mac = cfg!(target_os = "macos");

@@ -54,9 +54,9 @@ impl OCREngine for RecordingOcr {
 
 /// `persist_history` (the capture's History save + OCR) to completion.
 async fn persist(coord: &CaptureCoordinator, prefs: &Preferences) -> Vec<Message> {
-    use iced::futures::StreamExt;
+    use readshot_gpui::futures::StreamExt;
     let record = readshot_core::CaptureRecord::new(chrono::Utc::now(), 8, 8, "d");
-    let (tx, rx) = iced::futures::channel::mpsc::channel(4);
+    let (tx, rx) = readshot_gpui::futures::channel::mpsc::channel(4);
     persist_history(
         coord.clone(),
         solid(8, 8),
@@ -70,13 +70,17 @@ async fn persist(coord: &CaptureCoordinator, prefs: &Preferences) -> Vec<Message
     rx.collect().await
 }
 
-fn settings_key(app: &mut App, id: iced::window::Id, key: iced::keyboard::key::Named) {
+fn settings_key(
+    app: &mut App,
+    id: readshot_gpui::window::Id,
+    key: readshot_gpui::keyboard::key::Named,
+) {
     let _ = update(
         app,
         Message::Settings(SettingsMsg::KeyPressed {
             window: id,
-            key: iced::keyboard::Key::Named(key),
-            modifiers: iced::keyboard::Modifiers::empty(),
+            key: readshot_gpui::keyboard::Key::Named(key),
+            modifiers: readshot_gpui::keyboard::Modifiers::empty(),
             captured: false,
         }),
     );
@@ -88,7 +92,7 @@ fn settings_key(app: &mut App, id: iced::window::Id, key: iced::keyboard::key::N
 /// for automatic detection.
 #[tokio::test]
 async fn ticked_languages_reach_the_next_capture_with_language_correction() {
-    use iced::keyboard::key::Named;
+    use readshot_gpui::keyboard::key::Named;
     let ocr = RecordingOcr::new(FakeOcrEngine::no_text().with_supported_languages(vec![
         "en-US".into(),
         "fr-FR".into(),
@@ -104,7 +108,7 @@ async fn ticked_languages_reach_the_next_capture_with_language_correction() {
         Some(store),
     );
     let mut app = App::new(coord, perms, Preferences::default());
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     app.settings_window_id = Some(id);
     let _ = update(
         &mut app,

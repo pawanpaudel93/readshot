@@ -7,7 +7,7 @@
 //! explains what consent the app is about to ask for and provides a
 //! single "Grant Screen Recording Access" button.
 //!
-//! The iced view function lives in `crate::app::App::view_welcome`;
+//! The GUI view function lives in `crate::app::App::view_welcome`;
 //! this module owns the state-machine.
 
 use crate::permissions::PermissionStatus;

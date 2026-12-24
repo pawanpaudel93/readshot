@@ -4,7 +4,7 @@ use super::*;
 
 #[test]
 fn rotate_and_resize_keys_map_only_when_not_typing() {
-    use iced::keyboard::{Key, Modifiers};
+    use readshot_gpui::keyboard::{Key, Modifiers};
     let cmd = command_modifiers();
     assert!(matches!(
         editor_key_message(Key::Character("[".into()), cmd, true),
@@ -488,7 +488,7 @@ fn copy_commits_an_open_slider_preview_and_the_text_draft() {
 fn cmd_z_is_ignored_while_the_resize_dialog_is_open() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
     let mut ed = crate::editor::EditorSession::new(solid(32, 32));
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     ed.window_id = Some(id);
     ed.model.commit_annotation(Annotation::Rectangle {
         rect: RectLike::new(2.0, 2.0, 10.0, 10.0),
@@ -501,13 +501,13 @@ fn cmd_z_is_ignored_while_the_resize_dialog_is_open() {
         &mut app,
         Message::Editor(EditorMsg::Image(ImageMsg::ResizeOpen)),
     );
-    let cmd = iced::keyboard::Modifiers::COMMAND;
-    for mods in [cmd, cmd | iced::keyboard::Modifiers::SHIFT] {
+    let cmd = readshot_gpui::keyboard::Modifiers::COMMAND;
+    for mods in [cmd, cmd | readshot_gpui::keyboard::Modifiers::SHIFT] {
         let _ = update(
             &mut app,
             Message::Editor(EditorMsg::KeyPressed {
                 window: id,
-                key: iced::keyboard::Key::Character("z".into()),
+                key: readshot_gpui::keyboard::Key::Character("z".into()),
                 modifiers: mods,
                 status_ignored: false,
             }),
@@ -651,7 +651,7 @@ fn esc_drops_the_crop_draft_before_the_selection() {
 #[test]
 fn esc_during_a_crop_re_drag_cancels_the_drag_then_the_draft() {
     let mut app = crop_app_with_rect_selected();
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     let ed = app.editor.as_mut().unwrap();
     ed.window_id = Some(id);
     ed.model.set_tool(readshot_ui::editor::ToolState::Crop);
@@ -668,8 +668,10 @@ fn esc_during_a_crop_re_drag_cancels_the_drag_then_the_draft() {
             app,
             Message::Editor(EditorMsg::KeyPressed {
                 window: id,
-                key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
-                modifiers: iced::keyboard::Modifiers::empty(),
+                key: readshot_gpui::keyboard::Key::Named(
+                    readshot_gpui::keyboard::key::Named::Escape,
+                ),
+                modifiers: readshot_gpui::keyboard::Modifiers::empty(),
                 status_ignored: false,
             }),
         );
@@ -688,7 +690,7 @@ fn esc_during_a_crop_re_drag_cancels_the_drag_then_the_draft() {
 #[test]
 fn esc_during_a_crop_re_drag_is_one_step_whichever_message_comes_first() {
     let mut app = crop_app_with_rect_selected();
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     let ed = app.editor.as_mut().unwrap();
     ed.window_id = Some(id);
     ed.model.set_tool(readshot_ui::editor::ToolState::Crop);
@@ -698,8 +700,8 @@ fn esc_during_a_crop_re_drag_is_one_step_whichever_message_comes_first() {
             app,
             Message::Editor(EditorMsg::KeyPressed {
                 window: id,
-                key: iced::keyboard::Key::Named(named),
-                modifiers: iced::keyboard::Modifiers::empty(),
+                key: readshot_gpui::keyboard::Key::Named(named),
+                modifiers: readshot_gpui::keyboard::Modifiers::empty(),
                 status_ignored: false,
             }),
         );
@@ -707,7 +709,7 @@ fn esc_during_a_crop_re_drag_is_one_step_whichever_message_comes_first() {
     let canvas = |app: &mut App, m| {
         let _ = update(app, Message::Editor(EditorMsg::Canvas(m)));
     };
-    use iced::keyboard::key::Named;
+    use readshot_gpui::keyboard::key::Named;
     use readshot_ui::CanvasMessage;
     // Key first, then the canvas's message for the same Escape.
     canvas(&mut app, CanvasMessage::DragStarted);
@@ -747,7 +749,7 @@ fn esc_during_a_crop_re_drag_is_one_step_whichever_message_comes_first() {
 
 #[test]
 fn esc_during_any_canvas_drag_ends_only_the_drag_in_either_order() {
-    use iced::keyboard::key::Named;
+    use readshot_gpui::keyboard::key::Named;
     use readshot_ui::CanvasMessage;
     let rect0 = Annotation::Rectangle {
         rect: RectLike::new(0.0, 0.0, 20.0, 20.0),
@@ -757,13 +759,13 @@ fn esc_during_any_canvas_drag_ends_only_the_drag_in_either_order() {
     };
     for key_first in [false, true] {
         let mut app = crop_app_with_rect_selected();
-        let id = iced::window::Id::unique();
+        let id = readshot_gpui::window::Id::unique();
         app.editor.as_mut().unwrap().window_id = Some(id);
         let esc = |app: &mut App, canvas: CanvasMessage| {
             let key = Message::Editor(EditorMsg::KeyPressed {
                 window: id,
-                key: iced::keyboard::Key::Named(Named::Escape),
-                modifiers: iced::keyboard::Modifiers::empty(),
+                key: readshot_gpui::keyboard::Key::Named(Named::Escape),
+                modifiers: readshot_gpui::keyboard::Modifiers::empty(),
                 status_ignored: false,
             });
             if key_first {

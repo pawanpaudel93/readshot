@@ -188,16 +188,19 @@ pub(super) fn on_tray_action(state: &mut App, action: crate::tray::TrayAction) -
 }
 
 /// `TickMsg::SystemThemeChanged`.
-pub(super) fn on_system_theme_changed(state: &mut App, mode: iced::theme::Mode) -> Task<Message> {
+pub(super) fn on_system_theme_changed(
+    state: &mut App,
+    mode: readshot_gpui::theme::Mode,
+) -> Task<Message> {
     state.theme_mode = match mode {
-        iced::theme::Mode::Light => ThemeMode::Light,
-        iced::theme::Mode::Dark => ThemeMode::Dark,
+        readshot_gpui::theme::Mode::Light => ThemeMode::Light,
+        readshot_gpui::theme::Mode::Dark => ThemeMode::Dark,
         // Off macOS `None` is "no news", not "dark": an X11 window
-        // has no theme of its own, and iced reports that as `None`
+        // has no theme of its own, and readshot-gpui reports that as `None`
         // every time one opens, which would wipe the portal's
         // answer.
-        iced::theme::Mode::None if !READS_OS_THEME => state.theme_mode,
-        iced::theme::Mode::None => ThemeMode::Dark,
+        readshot_gpui::theme::Mode::None if !READS_OS_THEME => state.theme_mode,
+        readshot_gpui::theme::Mode::None => ThemeMode::Dark,
     };
     Task::none()
 }

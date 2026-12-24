@@ -293,7 +293,7 @@ fn editor_delete_selected_dismisses_pending_text_edit() {
 
 #[test]
 fn editor_nudge_is_suppressed_while_editing_text() {
-    // iced's single-line text input ignores Up/Down, so those arrows
+    // readshot-gpui's single-line text input ignores Up/Down, so those arrows
     // reach the global key tap while a text draft is open. The nudge
     // handler must drop them rather than move the annotation being
     // typed (which would also desync the inline editor box).
@@ -450,7 +450,7 @@ fn cmd_z_with_a_text_draft_open_keeps_the_draft() {
     // shortcut must not commit-then-undo the typed text.
     let mut app = build_app(Arc::new(FakePermissions::granted()));
     let mut ed = crate::editor::EditorSession::new(solid(96, 96));
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     ed.window_id = Some(id);
     ed.model.commit_annotation(Annotation::Rectangle {
         rect: RectLike::new(0.0, 0.0, 20.0, 20.0),
@@ -467,15 +467,15 @@ fn cmd_z_with_a_text_draft_open_keeps_the_draft() {
     let undo_before = app.editor.as_ref().unwrap().model.undo_depth();
 
     for modifiers in [
-        iced::keyboard::Modifiers::COMMAND,
-        iced::keyboard::Modifiers::COMMAND | iced::keyboard::Modifiers::SHIFT,
+        readshot_gpui::keyboard::Modifiers::COMMAND,
+        readshot_gpui::keyboard::Modifiers::COMMAND | readshot_gpui::keyboard::Modifiers::SHIFT,
     ] {
         for status_ignored in [true, false] {
             let _ = update(
                 &mut app,
                 Message::Editor(EditorMsg::KeyPressed {
                     window: id,
-                    key: iced::keyboard::Key::Character("z".into()),
+                    key: readshot_gpui::keyboard::Key::Character("z".into()),
                     modifiers,
                     status_ignored,
                 }),
@@ -932,7 +932,7 @@ fn editor_discard_requires_confirmation_for_non_empty_pending_text() {
 
 #[test]
 fn editor_text_action_supports_multi_line_and_commits_newline() {
-    use iced::widget::text_editor::{Action, Edit};
+    use readshot_gpui::widget::text_editor::{Action, Edit};
 
     let mut app = build_app(Arc::new(FakePermissions::granted()));
     let mut ed = crate::editor::EditorSession::new(solid(64, 64));
@@ -981,7 +981,7 @@ fn editor_os_close_request_confirms_unsaved_work() {
     // OS close (red X / ⌘W) on a dirty editor must route through the
     // two-stage confirmation, not silently drop the session.
     let mut app = build_app(Arc::new(FakePermissions::granted()));
-    let editor_id = iced::window::Id::unique();
+    let editor_id = readshot_gpui::window::Id::unique();
     let mut ed = crate::editor::EditorSession::new(solid(64, 64));
     ed.window_id = Some(editor_id);
     ed.model.commit_annotation(Annotation::Rectangle {
@@ -1018,7 +1018,7 @@ fn editor_os_close_request_confirms_unsaved_work() {
 #[test]
 fn editor_os_close_request_closes_clean_editor_immediately() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
-    let editor_id = iced::window::Id::unique();
+    let editor_id = readshot_gpui::window::Id::unique();
     let mut ed = crate::editor::EditorSession::new(solid(64, 64));
     ed.window_id = Some(editor_id);
     app.editor = Some(ed);
@@ -1033,8 +1033,8 @@ fn editor_os_close_request_closes_clean_editor_immediately() {
 #[test]
 fn os_close_request_for_non_editor_window_leaves_editor_untouched() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
-    let editor_id = iced::window::Id::unique();
-    let other_id = iced::window::Id::unique();
+    let editor_id = readshot_gpui::window::Id::unique();
+    let other_id = readshot_gpui::window::Id::unique();
     let mut ed = crate::editor::EditorSession::new(solid(64, 64));
     ed.window_id = Some(editor_id);
     ed.model.commit_annotation(Annotation::Rectangle {
@@ -1317,8 +1317,8 @@ fn editor_keyboard_zoom_is_display_scale_aware() {
 #[test]
 fn editor_key_events_ignore_non_editor_windows() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
-    let editor_id = iced::window::Id::unique();
-    let other_id = iced::window::Id::unique();
+    let editor_id = readshot_gpui::window::Id::unique();
+    let other_id = readshot_gpui::window::Id::unique();
     let mut ed = crate::editor::EditorSession::new(solid(64, 64));
     ed.window_id = Some(editor_id);
     ed.model.commit_annotation(Annotation::Rectangle {
@@ -1330,13 +1330,13 @@ fn editor_key_events_ignore_non_editor_windows() {
     assert_eq!(ed.model.select_at(PointLike::new(5.0, 5.0)), Some(0));
     app.editor = Some(ed);
 
-    let delete = iced::keyboard::Key::Named(iced::keyboard::key::Named::Delete);
+    let delete = readshot_gpui::keyboard::Key::Named(readshot_gpui::keyboard::key::Named::Delete);
     let _ = update(
         &mut app,
         Message::Editor(EditorMsg::KeyPressed {
             window: other_id,
             key: delete.clone(),
-            modifiers: iced::keyboard::Modifiers::empty(),
+            modifiers: readshot_gpui::keyboard::Modifiers::empty(),
             status_ignored: true,
         }),
     );
@@ -1347,7 +1347,7 @@ fn editor_key_events_ignore_non_editor_windows() {
         Message::Editor(EditorMsg::KeyPressed {
             window: editor_id,
             key: delete,
-            modifiers: iced::keyboard::Modifiers::empty(),
+            modifiers: readshot_gpui::keyboard::Modifiers::empty(),
             status_ignored: true,
         }),
     );
@@ -1357,7 +1357,7 @@ fn editor_key_events_ignore_non_editor_windows() {
 #[test]
 fn escape_cancels_a_live_canvas_drag_and_never_discards() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
-    let editor_id = iced::window::Id::unique();
+    let editor_id = readshot_gpui::window::Id::unique();
     let mut ed = crate::editor::EditorSession::new(solid(64, 64));
     ed.window_id = Some(editor_id);
     // A committed annotation makes the editor "dirty" so the eventual
@@ -1374,13 +1374,13 @@ fn escape_cancels_a_live_canvas_drag_and_never_discards() {
     let seq_before = ed.drag_cancel_seq;
     app.editor = Some(ed);
 
-    let escape = iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape);
+    let escape = readshot_gpui::keyboard::Key::Named(readshot_gpui::keyboard::key::Named::Escape);
     let _ = update(
         &mut app,
         Message::Editor(EditorMsg::KeyPressed {
             window: editor_id,
             key: escape.clone(),
-            modifiers: iced::keyboard::Modifiers::empty(),
+            modifiers: readshot_gpui::keyboard::Modifiers::empty(),
             status_ignored: true,
         }),
     );
@@ -1398,7 +1398,7 @@ fn escape_cancels_a_live_canvas_drag_and_never_discards() {
         Message::Editor(EditorMsg::KeyPressed {
             window: editor_id,
             key: escape,
-            modifiers: iced::keyboard::Modifiers::empty(),
+            modifiers: readshot_gpui::keyboard::Modifiers::empty(),
             status_ignored: true,
         }),
     );
@@ -1409,7 +1409,11 @@ fn escape_cancels_a_live_canvas_drag_and_never_discards() {
 #[test]
 fn editor_advertised_copy_shortcuts_map_to_copy_messages() {
     let cmd = command_modifiers();
-    let copy_image = editor_key_message(iced::keyboard::Key::Character("c".into()), cmd, true);
+    let copy_image = editor_key_message(
+        readshot_gpui::keyboard::Key::Character("c".into()),
+        cmd,
+        true,
+    );
 
     assert!(matches!(
         copy_image,
@@ -1417,8 +1421,12 @@ fn editor_advertised_copy_shortcuts_map_to_copy_messages() {
     ));
 
     let mut cmd_shift = cmd;
-    cmd_shift.insert(iced::keyboard::Modifiers::SHIFT);
-    let copy_text = editor_key_message(iced::keyboard::Key::Character("c".into()), cmd_shift, true);
+    cmd_shift.insert(readshot_gpui::keyboard::Modifiers::SHIFT);
+    let copy_text = editor_key_message(
+        readshot_gpui::keyboard::Key::Character("c".into()),
+        cmd_shift,
+        true,
+    );
 
     assert!(matches!(
         copy_text,
@@ -1429,7 +1437,11 @@ fn editor_advertised_copy_shortcuts_map_to_copy_messages() {
 #[test]
 fn editor_copy_shortcuts_do_not_hijack_captured_text_input_events() {
     let cmd = command_modifiers();
-    let copy_image = editor_key_message(iced::keyboard::Key::Character("c".into()), cmd, false);
+    let copy_image = editor_key_message(
+        readshot_gpui::keyboard::Key::Character("c".into()),
+        cmd,
+        false,
+    );
 
     assert!(copy_image.is_none());
 }
@@ -1437,7 +1449,7 @@ fn editor_copy_shortcuts_do_not_hijack_captured_text_input_events() {
 #[test]
 fn editor_advertised_pin_shortcut_maps_to_pin_message() {
     let pin = editor_key_message(
-        iced::keyboard::Key::Character("p".into()),
+        readshot_gpui::keyboard::Key::Character("p".into()),
         command_modifiers(),
         true,
     );
@@ -1454,8 +1466,8 @@ fn editor_advertised_tool_shortcuts_map_to_their_tools() {
         let (_label, key) = tool_label_and_key(tool);
         assert_eq!(tool_for_key(key), Some(tool), "shortcut drift for {tool:?}");
         let message = editor_key_message(
-            iced::keyboard::Key::Character(key.to_string().into()),
-            iced::keyboard::Modifiers::empty(),
+            readshot_gpui::keyboard::Key::Character(key.to_string()),
+            readshot_gpui::keyboard::Modifiers::empty(),
             true,
         );
         assert!(matches!(
@@ -1470,8 +1482,8 @@ fn editor_advertised_tool_shortcuts_map_to_their_tools() {
 #[test]
 fn e_selects_the_stamp_tool() {
     let msg = editor_key_message(
-        iced::keyboard::Key::Character("e".into()),
-        iced::keyboard::Modifiers::empty(),
+        readshot_gpui::keyboard::Key::Character("e".into()),
+        readshot_gpui::keyboard::Modifiers::empty(),
         true,
     );
     assert!(matches!(
@@ -1539,7 +1551,11 @@ fn spotlight_drag_commits_an_undoable_spotlight() {
 #[test]
 fn editor_existing_command_shortcuts_stay_mapped() {
     let cmd = command_modifiers();
-    let undo = editor_key_message(iced::keyboard::Key::Character("z".into()), cmd, false);
+    let undo = editor_key_message(
+        readshot_gpui::keyboard::Key::Character("z".into()),
+        cmd,
+        false,
+    );
     assert!(matches!(
         undo,
         Some(Message::Editor(EditorMsg::Toolbar(
@@ -1548,8 +1564,12 @@ fn editor_existing_command_shortcuts_stay_mapped() {
     ));
 
     let mut cmd_shift = cmd;
-    cmd_shift.insert(iced::keyboard::Modifiers::SHIFT);
-    let redo = editor_key_message(iced::keyboard::Key::Character("z".into()), cmd_shift, false);
+    cmd_shift.insert(readshot_gpui::keyboard::Modifiers::SHIFT);
+    let redo = editor_key_message(
+        readshot_gpui::keyboard::Key::Character("z".into()),
+        cmd_shift,
+        false,
+    );
     assert!(matches!(
         redo,
         Some(Message::Editor(EditorMsg::Toolbar(
@@ -1557,18 +1577,30 @@ fn editor_existing_command_shortcuts_stay_mapped() {
         )))
     ));
 
-    let save = editor_key_message(iced::keyboard::Key::Character("s".into()), cmd, false);
+    let save = editor_key_message(
+        readshot_gpui::keyboard::Key::Character("s".into()),
+        cmd,
+        false,
+    );
     assert!(matches!(
         save,
         Some(Message::Editor(EditorMsg::SaveRequested))
     ));
 
     let mut cmd_shift = cmd;
-    cmd_shift.insert(iced::keyboard::Modifiers::SHIFT);
-    let zoom_in = editor_key_message(iced::keyboard::Key::Character("=".into()), cmd_shift, false);
+    cmd_shift.insert(readshot_gpui::keyboard::Modifiers::SHIFT);
+    let zoom_in = editor_key_message(
+        readshot_gpui::keyboard::Key::Character("=".into()),
+        cmd_shift,
+        false,
+    );
     assert!(matches!(zoom_in, Some(Message::Editor(EditorMsg::ZoomIn))));
 
-    let close = editor_key_message(iced::keyboard::Key::Character("w".into()), cmd, false);
+    let close = editor_key_message(
+        readshot_gpui::keyboard::Key::Character("w".into()),
+        cmd,
+        false,
+    );
     assert!(matches!(
         close,
         Some(Message::Editor(EditorMsg::DiscardRequested))
@@ -1577,7 +1609,7 @@ fn editor_existing_command_shortcuts_stay_mapped() {
 
 #[test]
 fn editor_arrow_keys_nudge_selection_with_shift_coarsening() {
-    use iced::keyboard::{key::Named, Key, Modifiers};
+    use readshot_gpui::keyboard::{key::Named, Key, Modifiers};
 
     fn nudge(key: Named, mods: Modifiers, status_ignored: bool) -> (f32, f32) {
         match editor_key_message(Key::Named(key), mods, status_ignored) {
@@ -1602,8 +1634,8 @@ fn editor_escape_keeps_canvas_cancellation_when_already_handled() {
     // The annotation canvas captures every Esc, so this is the path a
     // real Esc press takes: one EditorTextCancel per press.
     let cancel = editor_key_message(
-        iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
-        iced::keyboard::Modifiers::empty(),
+        readshot_gpui::keyboard::Key::Named(readshot_gpui::keyboard::key::Named::Escape),
+        readshot_gpui::keyboard::Modifiers::empty(),
         false,
     );
 
@@ -1613,8 +1645,8 @@ fn editor_escape_keeps_canvas_cancellation_when_already_handled() {
     ));
     // Nor is an Esc the canvas didn't capture ever a Discard.
     let uncaptured = editor_key_message(
-        iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
-        iced::keyboard::Modifiers::empty(),
+        readshot_gpui::keyboard::Key::Named(readshot_gpui::keyboard::key::Named::Escape),
+        readshot_gpui::keyboard::Modifiers::empty(),
         true,
     );
     assert!(matches!(

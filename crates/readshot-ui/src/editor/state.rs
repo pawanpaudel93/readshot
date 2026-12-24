@@ -1,4 +1,4 @@
-//! Editor model — the pure-logic state the iced view binds against.
+//! Editor model — the pure-logic state the GUI view binds against.
 //!
 //! [`EditorState`] owns the captured base image, the annotation
 //! [`History`] stack, the active [`ToolState`], the current colour,
@@ -6,10 +6,10 @@
 //! (`commit_annotation`, `set_tool`, `set_color`, etc.) plus
 //! `undo`/`redo` and `flatten` (re-renders via [`readshot_core::render()`]).
 //!
-//! Splitting the model from the iced view (the Canvas widget in
+//! Splitting the model from the GUI view (the Canvas widget in
 //! `canvas.rs`) means every state transition is unit-testable without
 //! a windowing system. the composition root (`readshot-app`) holds an
-//! `EditorState` and feeds it iced messages.
+//! `EditorState` and feeds it readshot-gpui messages.
 
 use std::sync::Arc;
 
@@ -115,11 +115,11 @@ pub struct EditorState {
 }
 
 /// A flattened image, held once for both the display and an output: its
-/// pixels live in an iced image handle (shared, reference counted), so
+/// pixels live in a GUI image handle (shared, reference counted), so
 /// showing it copies nothing and it is read back without a render.
 #[derive(Clone, Debug)]
 pub struct Flattened {
-    handle: iced::widget::image::Handle,
+    handle: readshot_gpui::widget::image::Handle,
     width: u32,
     height: u32,
 }
@@ -129,14 +129,18 @@ impl Flattened {
     pub fn new(image: RgbaImage) -> Self {
         let (width, height) = image.dimensions();
         Self {
-            handle: iced::widget::image::Handle::from_rgba(width, height, image.into_raw()),
+            handle: readshot_gpui::widget::image::Handle::from_rgba(
+                width,
+                height,
+                image.into_raw(),
+            ),
             width,
             height,
         }
     }
 
     /// The handle to show it with (shares its pixels).
-    pub fn handle(&self) -> iced::widget::image::Handle {
+    pub fn handle(&self) -> readshot_gpui::widget::image::Handle {
         self.handle.clone()
     }
 
@@ -147,7 +151,7 @@ impl Flattened {
     /// Its RGBA pixels, row by row.
     pub fn pixels(&self) -> &[u8] {
         match &self.handle {
-            iced::widget::image::Handle::Rgba { pixels, .. } => pixels,
+            readshot_gpui::widget::image::Handle::Rgba { pixels, .. } => pixels,
             _ => &[],
         }
     }
@@ -540,7 +544,7 @@ impl EditorState {
 
     /// The flattened image of the present as a display handle sharing
     /// the cached pixels, rendered here when there is none.
-    pub fn flattened_handle(&mut self) -> iced::widget::image::Handle {
+    pub fn flattened_handle(&mut self) -> readshot_gpui::widget::image::Handle {
         if self.flattened_cache.is_none() {
             let img = self.render_present();
             self.flattened_cache = Some(Flattened::new(img));
@@ -2102,7 +2106,7 @@ mod tests {
 
     fn mismatched_flat() -> Flattened {
         Flattened {
-            handle: iced::widget::image::Handle::from_rgba(2, 2, vec![0u8; 16]),
+            handle: readshot_gpui::widget::image::Handle::from_rgba(2, 2, vec![0u8; 16]),
             width: 4,
             height: 4,
         }

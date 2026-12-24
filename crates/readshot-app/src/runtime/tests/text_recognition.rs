@@ -379,7 +379,7 @@ async fn history_ocr_errors_reach_the_editor_even_when_the_save_fails() {
 
 #[test]
 fn option_command_p_toggles_the_panel_and_command_p_still_pins() {
-    use iced::keyboard::Key;
+    use readshot_gpui::keyboard::Key;
     // ⌥⌘P on macOS, Ctrl+Shift+P elsewhere.
     let alt_cmd = editor_alt_modifiers();
     for ignored in [true, false] {
@@ -471,7 +471,7 @@ fn narrow_window_opens_a_temporary_overlay_that_closes_three_ways() {
 fn editor_window_resize_updates_only_the_editor_width() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
     let mut ed = crate::editor::EditorSession::new(solid(64, 64));
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     ed.window_id = Some(id);
     app.editor = Some(ed);
     assert_eq!(
@@ -481,7 +481,7 @@ fn editor_window_resize_updates_only_the_editor_width() {
     let _ = update(
         &mut app,
         Message::Window(WindowMsg::EditorWindowResized(
-            iced::window::Id::unique(),
+            readshot_gpui::window::Id::unique(),
             800.0,
         )),
     );
@@ -520,7 +520,7 @@ fn panel_tab_is_remembered_and_no_text_links_to_text_recognition_settings() {
 fn esc_closes_a_popover_then_the_overlay_panel_and_never_arms_discard() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
     let mut ed = crate::editor::EditorSession::new(solid(64, 64));
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     ed.window_id = Some(id);
     ed.window_width = 800.0;
     ed.panel_overlay_open = true;
@@ -542,8 +542,8 @@ fn esc_closes_a_popover_then_the_overlay_panel_and_never_arms_discard() {
         &mut app,
         Message::Editor(EditorMsg::KeyPressed {
             window: id,
-            key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
-            modifiers: iced::keyboard::Modifiers::empty(),
+            key: readshot_gpui::keyboard::Key::Named(readshot_gpui::keyboard::key::Named::Escape),
+            modifiers: readshot_gpui::keyboard::Modifiers::empty(),
             status_ignored: true,
         }),
     );
@@ -585,7 +585,7 @@ fn widening_the_window_folds_an_open_overlay_into_the_docked_preference() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
     app.preferences.editor_panel_open = false;
     let mut ed = crate::editor::EditorSession::new(solid(64, 64));
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     ed.window_id = Some(id);
     ed.window_width = 800.0;
     app.editor = Some(ed);
@@ -757,7 +757,7 @@ fn editor_modifier_flags_reset_when_an_editor_opens_or_closes() {
     );
     let id = app.editor.as_ref().unwrap().window_id;
     let id = id.unwrap_or_else(|| {
-        let id = iced::window::Id::unique();
+        let id = readshot_gpui::window::Id::unique();
         app.editor.as_mut().unwrap().window_id = Some(id);
         id
     });
@@ -1434,7 +1434,7 @@ fn the_redaction_undo_hides_after_a_newer_edit_at_the_history_cap() {
 /// keep the image.
 #[tokio::test]
 async fn a_history_save_that_fails_is_reported_never_as_success() {
-    use iced::futures::StreamExt;
+    use readshot_gpui::futures::StreamExt;
     let dir = tempfile::TempDir::new().unwrap();
     let blocker = dir.path().join("history");
     std::fs::write(&blocker, b"not a folder").unwrap();
@@ -1458,7 +1458,7 @@ async fn a_history_save_that_fails_is_reported_never_as_success() {
         .await
         .is_err());
     let session = 41;
-    let (tx, rx) = iced::futures::channel::mpsc::channel(4);
+    let (tx, rx) = readshot_gpui::futures::channel::mpsc::channel(4);
     persist_history(
         coord.clone(),
         img.clone(),

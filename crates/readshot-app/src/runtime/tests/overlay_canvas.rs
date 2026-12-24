@@ -5,9 +5,9 @@
 //! app's state the way `overlay_view` builds it.
 
 use super::*;
-use iced::keyboard::{key::Named, Key, Modifiers};
-use iced::widget::canvas::{Event, Program};
-use iced::{mouse, Point, Rectangle};
+use readshot_gpui::keyboard::{key::Named, Key, Modifiers};
+use readshot_gpui::widget::canvas::{Event, Program};
+use readshot_gpui::{mouse, Point, Rectangle};
 
 use crate::app::CaptureIntent as I;
 
@@ -50,13 +50,8 @@ fn list_displays(app: &mut App, displays: Vec<DisplayInfo>) {
 }
 
 fn key_event(key: Key, modifiers: Modifiers) -> Event {
-    Event::Keyboard(iced::keyboard::Event::KeyPressed {
-        modified_key: key.clone(),
+    Event::Keyboard(readshot_gpui::keyboard::Event::KeyPressed {
         key,
-        physical_key: iced::keyboard::key::Physical::Unidentified(
-            iced::keyboard::key::NativeCode::Unidentified,
-        ),
-        location: iced::keyboard::Location::Standard,
         modifiers,
         text: None,
         repeat: false,
@@ -112,7 +107,7 @@ impl OverlayCanvas {
             auto_confirm_intent: overlay_auto_confirm_intent(app),
             shift_held: app.overlay_shift_held,
         };
-        let bounds = Rectangle::new(Point::ORIGIN, iced::Size::new(d.width, d.height));
+        let bounds = Rectangle::new(Point::ORIGIN, readshot_gpui::Size::new(d.width, d.height));
         deliver(app, &program, &mut self.state, bounds, event, at)
     }
 
@@ -616,7 +611,7 @@ fn picker(app: &App, display_id: &str) -> (crate::overlay::WindowPickProgram, Re
             (d.origin_x, d.origin_y, d.width, d.height),
         ),
     };
-    let bounds = Rectangle::new(Point::ORIGIN, iced::Size::new(d.width, d.height));
+    let bounds = Rectangle::new(Point::ORIGIN, readshot_gpui::Size::new(d.width, d.height));
     (program, bounds)
 }
 

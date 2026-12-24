@@ -14,11 +14,11 @@
 
 use super::*;
 
-use iced::widget::{column, container, row, text, text_input, toggler, Space};
-use iced::{Alignment, Element, Length, Task};
 use readshot_core::document::{
     Align, FlipAxis, GeometryError, Join, MAX_DOC_PIXELS, MAX_DOC_SIDE, MAX_GAP,
 };
+use readshot_gpui::widget::{column, container, row, text, text_input, toggler, Space};
+use readshot_gpui::{Alignment, Element, Length, Task};
 
 use crate::app::{App, Message};
 use crate::editor::{ComposeKind, EditorPopover, EditorSession, ResizeDraft, ResizeUnit};
@@ -176,7 +176,7 @@ pub(crate) fn handle_image_message(state: &mut App, message: ImageMsg) -> Task<M
                     item: crate::editor::FocusItem::ResizeWidth,
                 }),
             );
-            return iced::widget::operation::focus(iced::widget::Id::new(
+            return readshot_gpui::widget::operation::focus(readshot_gpui::widget::Id::new(
                 super::key_focus::RESIZE_WIDTH_ID,
             ));
         }
@@ -431,7 +431,7 @@ fn layout_section<'a>(ed: &'a EditorSession) -> Element<'a, Message> {
                     .size(TYPE_CAPTION)
                     .style(text_t2)
                     .width(Length::Fixed(52.0)),
-                iced::widget::slider(0.0..=MAX_GAP as f32, gap as f32, |v| {
+                readshot_gpui::widget::slider(0.0..=MAX_GAP as f32, gap as f32, |v| {
                     Message::Editor(EditorMsg::Combine(CombineMsg::GapPreview(v.round() as u32)))
                 })
                 .step(1.0_f32)
@@ -477,7 +477,7 @@ pub(crate) fn resize_popover<'a>(
     let lit = |item: F| super::key_focus::is_focused(ed, FocusZone::Resize, item);
     let field = |value: &str, id: &'static str, on: fn(String) -> Message| {
         text_input("", value)
-            .id(iced::widget::Id::new(id))
+            .id(readshot_gpui::widget::Id::new(id))
             .on_input(on)
             .on_submit(Message::Editor(EditorMsg::Image(ImageMsg::ResizeApply)))
             .style(text_input_style)
@@ -497,7 +497,7 @@ pub(crate) fn resize_popover<'a>(
             ),
             "Unit",
             Some(RESIZE_UNIT_KEY),
-            iced::widget::tooltip::Position::Bottom,
+            readshot_gpui::widget::tooltip::Position::Bottom,
         ),
         lit(F::ResizeUnit),
     );
@@ -555,7 +555,7 @@ pub(crate) fn resize_popover<'a>(
                     ),
                 "Lock Aspect Ratio",
                 Some(RESIZE_LOCK_KEY),
-                iced::widget::tooltip::Position::Bottom,
+                readshot_gpui::widget::tooltip::Position::Bottom,
             ),
             lit(F::ResizeLock),
         ),

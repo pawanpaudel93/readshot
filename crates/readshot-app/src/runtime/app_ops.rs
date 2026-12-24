@@ -47,7 +47,7 @@ fn on_restart_requested() -> Task<Message> {
     // seen "denied", it can't ever see "granted" without a
     // restart. We spawn a fresh Launch Services launch and
     // hard-exit so the daemon can't get into a half-shutdown
-    // race (`iced::exit()` returns a Task that may not have
+    // race (`readshot_gpui::exit()` returns a Task that may not have
     // finished by the time the new instance comes up).
     #[cfg(target_os = "macos")]
     {
@@ -65,7 +65,7 @@ fn on_restart_requested() -> Task<Message> {
             }
         }
     }
-    iced::exit()
+    readshot_gpui::exit()
 }
 
 /// `AppMsg::GrantPermissionRequested`.
@@ -105,7 +105,7 @@ fn on_permission_tick(state: &mut App, tick: AppMsg) -> Task<Message> {
     let was_showing = state.welcome.should_show();
     let was_onboarding_completed = state.preferences.onboarding_completed;
     // Reuse the existing synchronous handler — it drives the
-    // `WelcomeState` machine without touching iced state.
+    // `WelcomeState` machine without touching readshot-gpui state.
     state.update_sync(Message::App(AppMsg::PermissionPoll(status)));
     // If the permission gate just cleared for a user who has
     // not yet completed onboarding, keep the visible welcome

@@ -36,9 +36,11 @@ crates/
                           (screencapturekit on macOS, xcap on win/linux).
   readshot-ocr/           OCREngine trait + per-OS backends
                           (Apple Vision, Windows.Media.Ocr, ocrs on linux).
-  readshot-ui/            iced widgets and models: the annotation editor
+  readshot-gpui/          The GUI layer over GPUI: widgets, layout, text
+                          fields, windows and their native calls.
+  readshot-ui/            GUI widgets and models: the annotation editor
                           (state, canvas, toolbar, undo), settings, hotkey.
-  readshot-app/           Composition root. App state, iced runtime,
+  readshot-app/           Composition root. App state, GUI runtime,
                           capture overlay, tray, coordinator, permissions,
                           URL scheme, headless CLI.
   readshot-mcp/           Model Context Protocol stdio server.
@@ -90,7 +92,7 @@ Cargo features for tests:
   model files on Linux). Off by default.
 
 System dependencies on Linux (matched to `.github/workflows/test.yml`):
-`libxcb`, `libxkbcommon`, `wayland`, `dbus`, `fontconfig`,
+`libxcb`, `libxkbcommon`, `libxkbcommon-x11`, `wayland`, `dbus`, `fontconfig`,
 `libayatana-appindicator3-dev`, `gtk3`, `libpipewire-0.3-dev`
 (newer than Ubuntu 22.04's 0.3.48; 24.04 works), `clang`/`libclang-dev`
 (bindgen), `libxdo-dev` and `libgbm-dev`. macOS and Windows need no extra system
@@ -249,8 +251,8 @@ Free / 16:9 / 4:3 / Square presets) it has:
   lines;
 * keyboard focus zones (`runtime::key_focus`): the options bar, the
   side panel, the Image menu and the Resize dialog are reachable with
-  F6, Tab and the chords listed in README §Accessibility, since iced
-  widgets can't take focus themselves;
+  F6, Tab and the chords listed in README §Accessibility, since
+  readshot-gpui's buttons can't take focus themselves;
 * off-UI-thread composing for documents of 16 MP and more
   (`compose_jobs`): pending steps settle before any interaction or
   output, so nothing lands under an open drag. Small and large documents
@@ -338,8 +340,14 @@ Over-masking is acceptable, under-masking never:
 * **Zero recurring cost.** macOS uses self-signed code-signing; Windows
   uses SignPath OSS; Linux is unsigned. Don't add Apple/Microsoft
   paid-cert assumptions.
-* **iced 0.14 as the GUI runtime.** Multi-window via `iced::daemon`.
-  `tiny-skia` for deterministic CPU rendering when an iced canvas isn't
+* **GPUI (Zed's UI framework) as the GUI runtime.** The app never calls
+  it directly: `readshot-gpui` keeps the message / update / view shape
+  (`daemon`, `Task`, `Subscription`, `Element`), lays the view out and
+  draws it through GPUI's `Window`. A new widget goes there. What GPUI
+  can't do (move or hide a window, keep it on top, let clicks through)
+  is in `readshot-gpui/src/native/`, one file per OS; Wayland allows
+  none of it. GPUI returns `anyhow` errors: keep them inside the crate.
+  `tiny-skia` for deterministic CPU rendering when a canvas isn't
   the right fit.
 * **All async work goes through `tokio`.** The coordinator and MCP
   server share the same runtime. Capturer / OCREngine traits are
@@ -359,7 +367,8 @@ Over-masking is acceptable, under-masking never:
 ## Things to avoid
 
 * `unsafe` anywhere but platform FFI: the per-OS backends of
-  `readshot-capture` and `readshot-ocr`, and the macOS glue in
+  `readshot-capture` and `readshot-ocr`, and the native window calls in
+  `readshot-gpui/src/native/`, and the macOS glue in
   `readshot-app` (`app_events`, `url_events`, `updater`, `uninstall`,
   `emoji_macos`, `runtime::platform`, `runtime::window_settings`). Every
   unsafe block carries a `// SAFETY:` comment saying why it is sound;

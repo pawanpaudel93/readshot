@@ -38,13 +38,16 @@ pub(super) fn handle_window_message(state: &mut App, message: WindowMsg) -> Task
 }
 
 /// `WindowMsg::CloseRequested`.
-pub(super) fn on_window_close_requested(state: &mut App, id: iced::window::Id) -> Task<Message> {
+pub(super) fn on_window_close_requested(
+    state: &mut App,
+    id: readshot_gpui::window::Id,
+) -> Task<Message> {
     // Only the editor window opts out of auto-close. If the
     // close request is for it, route through the same two-stage
     // unsaved-work confirmation as the in-app Discard button:
     // clean editors (and the confirmed second request) close
     // immediately; a dirty editor arms the confirmation and
-    // stays open. Every other window uses iced's default
+    // stays open. Every other window uses readshot-gpui's default
     // auto-close, so there is nothing to do here.
     let is_editor = state
         .editor
@@ -58,7 +61,7 @@ pub(super) fn on_window_close_requested(state: &mut App, id: iced::window::Id) -
 }
 
 /// `WindowMsg::Closed`.
-pub(super) fn on_window_closed(state: &mut App, id: iced::window::Id) -> Task<Message> {
+pub(super) fn on_window_closed(state: &mut App, id: readshot_gpui::window::Id) -> Task<Message> {
     // A press that began in the closed window never gets its
     // release.
     if let Some(ed) = state.editor.as_mut() {
@@ -142,7 +145,7 @@ pub(super) fn on_window_closed(state: &mut App, id: iced::window::Id) -> Task<Me
 /// `WindowMsg::Rescaled`.
 pub(super) fn on_window_rescaled(
     state: &mut App,
-    id: iced::window::Id,
+    id: readshot_gpui::window::Id,
     scale: f32,
 ) -> Task<Message> {
     if matches!(state.windows.kind(id), Some(WindowKind::Editor)) {
@@ -186,7 +189,7 @@ pub(super) fn on_editor_command_changed(state: &mut App, held: bool) -> Task<Mes
 /// `WindowMsg::EditorWindowResized`.
 pub(super) fn on_editor_window_resized(
     state: &mut App,
-    window: iced::window::Id,
+    window: readshot_gpui::window::Id,
     width: f32,
 ) -> Task<Message> {
     let mut docked_overlay = false;
@@ -249,7 +252,7 @@ pub(super) fn route_editor_message(state: &mut App, msg: EditorMsg) -> Task<Mess
 pub(super) fn on_editor_pointer_button(
     state: &mut App,
     pressed: bool,
-    window: Option<iced::window::Id>,
+    window: Option<readshot_gpui::window::Id>,
 ) -> Task<Message> {
     if let Some(ed) = state.editor.as_mut() {
         ed.set_pointer_held(pressed.then_some(window));
@@ -260,7 +263,7 @@ pub(super) fn on_editor_pointer_button(
 /// `WindowMsg::EditorPointerWindowUnfocused`.
 pub(super) fn on_editor_pointer_window_unfocused(
     state: &mut App,
-    id: iced::window::Id,
+    id: readshot_gpui::window::Id,
 ) -> Task<Message> {
     if let Some(ed) = state.editor.as_mut() {
         ed.pointer_window_gone(id);

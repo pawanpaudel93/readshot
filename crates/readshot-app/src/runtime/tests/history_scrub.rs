@@ -249,7 +249,7 @@ fn a_successful_history_write_reloads_an_open_history_window() {
         }))
     };
     assert_eq!(update(&mut app, msg()).units(), 0);
-    app.history_window_id = Some(iced::window::Id::unique());
+    app.history_window_id = Some(readshot_gpui::window::Id::unique());
     assert_eq!(update(&mut app, msg()).units(), 1);
 }
 

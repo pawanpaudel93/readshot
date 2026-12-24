@@ -4,7 +4,7 @@ use super::*;
 
 #[test]
 fn scroll_keys_map_stop_and_discard() {
-    use iced::keyboard::{key::Named, Key, Modifiers};
+    use readshot_gpui::keyboard::{key::Named, Key, Modifiers};
     let esc = Key::Named(Named::Escape);
     // Esc alone stops & stitches (same as the Stop button).
     assert!(matches!(
@@ -28,7 +28,7 @@ fn scroll_keys_map_stop_and_discard() {
 #[test]
 fn welcome_enter_triggers_card_primary_action() {
     use crate::welcome::WelcomeState;
-    use iced::keyboard::{key::Named, Key, Modifiers};
+    use readshot_gpui::keyboard::{key::Named, Key, Modifiers};
     let enter = Key::Named(Named::Enter);
     assert!(matches!(
         welcome_key_message(WelcomeState::Pending, false, &enter, Modifiers::empty()),
@@ -52,7 +52,7 @@ fn welcome_enter_triggers_card_primary_action() {
 
 #[test]
 fn editor_backspace_and_forward_delete_both_remove_selection() {
-    use iced::keyboard::{key::Named, Key, Modifiers};
+    use readshot_gpui::keyboard::{key::Named, Key, Modifiers};
     for named in [Named::Backspace, Named::Delete] {
         let m = editor_key_message(Key::Named(named), Modifiers::empty(), true);
         assert!(
@@ -66,8 +66,8 @@ fn editor_backspace_and_forward_delete_both_remove_selection() {
 
 #[test]
 fn history_copy_keys_match_overlay_and_editor() {
-    use iced::keyboard::{Key, Modifiers};
-    let w = iced::window::Id::unique();
+    use readshot_gpui::keyboard::{Key, Modifiers};
+    let w = readshot_gpui::window::Id::unique();
     let c = Key::Character("c".into());
     let cmd_shift = command_modifiers() | Modifiers::SHIFT;
     assert!(matches!(
@@ -104,8 +104,8 @@ fn history_copy_keys_match_overlay_and_editor() {
 
 #[test]
 fn history_delete_keys() {
-    use iced::keyboard::{key::Named, Key, Modifiers};
-    let w = iced::window::Id::unique();
+    use readshot_gpui::keyboard::{key::Named, Key, Modifiers};
+    let w = readshot_gpui::window::Id::unique();
     let is_delete = |m: Option<Message>| {
         matches!(
             m,
@@ -153,7 +153,7 @@ fn history_delete_keys() {
 #[test]
 fn history_captured_shortcut_applies_only_for_empty_search() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     app.history_window_id = Some(id);
     let captured = |a| Message::History(HistoryMsg::CapturedShortcut(id, a));
 
@@ -174,7 +174,7 @@ fn history_captured_shortcut_applies_only_for_empty_search() {
 #[test]
 fn history_second_delete_key_confirms() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     app.history_window_id = Some(id);
     let rec = readshot_core::Uuid::new_v4();
     app.history_selected_id = Some(rec);
@@ -191,8 +191,8 @@ fn history_second_delete_key_confirms() {
 
 #[test]
 fn history_arrow_while_search_focused_returns_nav_message() {
-    use iced::keyboard::{key::Named, Key, Modifiers};
-    let w = iced::window::Id::unique();
+    use readshot_gpui::keyboard::{key::Named, Key, Modifiers};
+    let w = readshot_gpui::window::Id::unique();
     assert!(matches!(
         history_key_message(w, &Key::Named(Named::ArrowDown), Modifiers::empty(), false),
         Some(Message::History(HistoryMsg::KeyboardShortcut(
@@ -212,7 +212,7 @@ fn history_arrow_while_search_focused_returns_nav_message() {
 
 #[test]
 fn pin_keys_map_to_actions() {
-    use iced::keyboard::{key::Named, Key, Modifiers};
+    use readshot_gpui::keyboard::{key::Named, Key, Modifiers};
     assert_eq!(
         pin_key_action(&Key::Named(Named::Escape), Modifiers::empty()),
         Some(PinKeyAction::Close)
@@ -268,7 +268,7 @@ fn hud_recording_pulse_is_constant_under_reduce_motion() {
 
 #[test]
 fn settings_keys_map_to_actions() {
-    use iced::keyboard::{key::Named, Key, Modifiers};
+    use readshot_gpui::keyboard::{key::Named, Key, Modifiers};
     let cmd = command_modifiers();
     assert_eq!(
         settings_key_action(&Key::Named(Named::Escape), Modifiers::empty()),
@@ -319,7 +319,7 @@ fn settings_keys_map_to_actions() {
 
 #[test]
 fn command_digits_select_settings_panes() {
-    use iced::keyboard::{Key, Modifiers};
+    use readshot_gpui::keyboard::{Key, Modifiers};
     let k = |c: &str| Key::Character(c.into());
     assert!(matches!(
         settings_key_action(&k("1"), Modifiers::COMMAND),
@@ -454,13 +454,13 @@ fn leaving_capture_pane_cancels_hotkey_recording() {
 #[test]
 fn command_digit_in_settings_window_switches_pane() {
     let mut app = build_app(Arc::new(FakePermissions::granted()));
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     app.settings_window_id = Some(id);
     let _ = update(
         &mut app,
         Message::Settings(SettingsMsg::KeyPressed {
             window: id,
-            key: iced::keyboard::Key::Character("3".into()),
+            key: readshot_gpui::keyboard::Key::Character("3".into()),
             modifiers: command_modifiers(),
             captured: false,
         }),
@@ -470,8 +470,8 @@ fn command_digit_in_settings_window_switches_pane() {
     let _ = update(
         &mut app,
         Message::Settings(SettingsMsg::KeyPressed {
-            window: iced::window::Id::unique(),
-            key: iced::keyboard::Key::Character("7".into()),
+            window: readshot_gpui::window::Id::unique(),
+            key: readshot_gpui::keyboard::Key::Character("7".into()),
             modifiers: command_modifiers(),
             captured: false,
         }),
@@ -484,8 +484,8 @@ fn command_digit_in_settings_window_switches_pane() {
 /// macOS (it was, so Ctrl+F / Ctrl+C / Ctrl+Backspace did nothing).
 #[test]
 fn history_command_chords_work_with_the_platform_command_key() {
-    use iced::keyboard::{key::Named, Key, Modifiers};
-    let w = iced::window::Id::unique();
+    use readshot_gpui::keyboard::{key::Named, Key, Modifiers};
+    let w = readshot_gpui::window::Id::unique();
     let f = Key::Character("f".into());
     assert!(matches!(
         history_key_message(w, &f, command_modifiers(), true),
@@ -525,10 +525,10 @@ fn history_command_chords_work_with_the_platform_command_key() {
 /// keyboard any more than with the mouse; `L` and Esc still work.
 #[test]
 fn a_locked_pin_ignores_nudge_and_opacity_keys() {
-    use iced::keyboard::{key::Named, Key, Modifiers};
+    use readshot_gpui::keyboard::{key::Named, Key, Modifiers};
     let mut app = build_app(Arc::new(FakePermissions::granted()));
-    let id = iced::window::Id::unique();
-    let mut pin = crate::app::PinState::new(iced::widget::image::Handle::from_rgba(
+    let id = readshot_gpui::window::Id::unique();
+    let mut pin = crate::app::PinState::new(readshot_gpui::widget::image::Handle::from_rgba(
         1,
         1,
         vec![0, 0, 0, 255],
@@ -565,7 +565,7 @@ fn a_locked_pin_ignores_nudge_and_opacity_keys() {
 /// Settings, Welcome or History. On macOS ⌥⌘ chords stay shortcuts.
 #[test]
 fn ctrl_alt_is_altgr_off_macos_and_runs_no_command() {
-    use iced::keyboard::{Key, Modifiers};
+    use readshot_gpui::keyboard::{Key, Modifiers};
     let ctrl_alt = Modifiers::CTRL | Modifiers::ALT;
     assert_eq!(altgr(ctrl_alt), !cfg!(target_os = "macos"));
     assert!(!altgr(Modifiers::CTRL));
@@ -573,10 +573,10 @@ fn ctrl_alt_is_altgr_off_macos_and_runs_no_command() {
     if cfg!(target_os = "macos") {
         return;
     }
-    let window = iced::window::Id::unique();
+    let window = readshot_gpui::window::Id::unique();
     for m in [ctrl_alt, ctrl_alt | Modifiers::SHIFT] {
         for c in r"abcdefghijklmnopqrstuvwxyz0123456789-=+[]./\;'`,".chars() {
-            let key = Key::Character(c.to_string().into());
+            let key = Key::Character(c.to_string());
             assert!(
                 editor_key_message(key.clone(), m, true).is_none(),
                 "editor {m:?}+{c}"
@@ -597,15 +597,10 @@ fn ctrl_alt_is_altgr_off_macos_and_runs_no_command() {
 /// navigation and zoom keys.
 #[test]
 fn key_press_drops_repeats_except_navigation_and_zoom() {
-    use iced::keyboard::{key::Named, Key, Modifiers};
+    use readshot_gpui::keyboard::{key::Named, Key, Modifiers};
     let ev = |key: Key, repeat| {
-        iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
-            modified_key: key.clone(),
+        readshot_gpui::Event::Keyboard(readshot_gpui::keyboard::Event::KeyPressed {
             key,
-            physical_key: iced::keyboard::key::Physical::Unidentified(
-                iced::keyboard::key::NativeCode::Unidentified,
-            ),
-            location: iced::keyboard::Location::Standard,
             modifiers: Modifiers::empty(),
             text: None,
             repeat,
@@ -649,7 +644,7 @@ fn key_press_drops_repeats_except_navigation_and_zoom() {
 #[test]
 fn welcome_esc_dismisses_the_status() {
     use crate::welcome::WelcomeState;
-    use iced::keyboard::{key::Named, Key, Modifiers};
+    use readshot_gpui::keyboard::{key::Named, Key, Modifiers};
     let esc = Key::Named(Named::Escape);
     let msg = welcome_key_message(WelcomeState::Granted, false, &esc, Modifiers::empty());
     assert!(matches!(

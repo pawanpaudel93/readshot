@@ -136,7 +136,7 @@ pub(crate) fn handle_settings_message(state: &mut App, message: SettingsMsg) -> 
         SettingsMsg::QuitAfterUninstall => Task::none(),
         SettingsMsg::WindowReady(id) => {
             // Belt-and-braces: window-open already records the id, but
-            // iced may hand back a different one in some platforms.
+            // readshot-gpui may hand back a different one in some platforms.
             state.settings_window_id = Some(id);
             window::gain_focus(id)
         }
@@ -222,11 +222,11 @@ pub(crate) fn settings_focus_items(state: &App) -> Vec<SettingsFocus> {
 /// key but Tab.
 pub(crate) fn settings_focus_command(
     focused: bool,
-    key: &iced::keyboard::Key,
-    m: iced::keyboard::Modifiers,
+    key: &readshot_gpui::keyboard::Key,
+    m: readshot_gpui::keyboard::Modifiers,
     captured: bool,
 ) -> Option<FocusKey> {
-    use iced::keyboard::{key::Named, Key};
+    use readshot_gpui::keyboard::{key::Named, Key};
     if m.command() || m.alt() || m.control() {
         return None;
     }
@@ -252,7 +252,9 @@ pub(crate) fn settings_focus_command(
 
 fn settings_caret(item: Option<SettingsFocus>) -> Task<Message> {
     if item == Some(SettingsFocus::FilenameField) {
-        iced::widget::operation::focus(iced::widget::Id::new(SETTINGS_FILENAME_ID))
+        readshot_gpui::widget::operation::focus(readshot_gpui::widget::Id::new(
+            SETTINGS_FILENAME_ID,
+        ))
     } else {
         unfocus_text_fields()
     }
@@ -260,8 +262,8 @@ fn settings_caret(item: Option<SettingsFocus>) -> Task<Message> {
 
 fn settings_focus_key(
     state: &mut App,
-    key: &iced::keyboard::Key,
-    m: iced::keyboard::Modifiers,
+    key: &readshot_gpui::keyboard::Key,
+    m: readshot_gpui::keyboard::Modifiers,
     captured: bool,
 ) -> Option<Task<Message>> {
     let items = settings_focus_items(state);
@@ -813,10 +815,10 @@ pub(crate) enum InertSettingsKey {
 /// The only keys Settings answers when uninstalled; every other key
 /// (⌘L would turn Open at Login back on) is ignored.
 pub(crate) fn uninstalled_settings_key(
-    key: &iced::keyboard::Key,
-    modifiers: iced::keyboard::Modifiers,
+    key: &readshot_gpui::keyboard::Key,
+    modifiers: readshot_gpui::keyboard::Modifiers,
 ) -> Option<InertSettingsKey> {
-    use iced::keyboard::{key::Named, Key};
+    use readshot_gpui::keyboard::{key::Named, Key};
     let bare = !modifiers.command() && !modifiers.alt() && !modifiers.control();
     match key {
         Key::Named(Named::Escape) if bare => Some(InertSettingsKey::Close),
@@ -855,9 +857,9 @@ fn on_pane_selected(state: &mut App, pane: SettingsPane) -> Task<Message> {
 /// `SettingsMsg::KeyPressed`: the Settings window's keys.
 fn on_settings_key_pressed(
     state: &mut App,
-    window: iced::window::Id,
-    key: iced::keyboard::Key,
-    modifiers: iced::keyboard::Modifiers,
+    window: readshot_gpui::window::Id,
+    key: readshot_gpui::keyboard::Key,
+    modifiers: readshot_gpui::keyboard::Modifiers,
     captured: bool,
 ) -> Task<Message> {
     // The keyboard subscription is global to the daemon; only
@@ -885,7 +887,7 @@ fn on_settings_key_pressed(
     if bare
         && matches!(
             key,
-            iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape)
+            readshot_gpui::keyboard::Key::Named(readshot_gpui::keyboard::key::Named::Escape)
         )
     {
         if captured {

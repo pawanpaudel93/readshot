@@ -4,9 +4,9 @@ use super::*;
 
 use std::path::{Path, PathBuf};
 
-use iced::widget::{button, column, container, responsive, row, scrollable, text, Space};
-use iced::window;
-use iced::{Alignment, Color, Element, Length, Theme};
+use readshot_gpui::widget::{button, column, container, responsive, row, scrollable, text, Space};
+use readshot_gpui::window;
+use readshot_gpui::{Alignment, Color, Element, Length, Theme};
 
 use readshot_ui::SettingsMessage;
 
@@ -24,17 +24,16 @@ use crate::welcome::WelcomeState;
 /// tick is needed.
 ///
 /// Mouse / scroll events pass through to the page underneath thanks
-/// to `iced::window::enable_mouse_passthrough` (wired in the
+/// to `readshot_gpui::window::enable_mouse_passthrough` (wired in the
 /// `ScrollRegionWindowReady` handler).
 pub(crate) fn scroll_region_view(state: &App) -> Element<'_, Message> {
-    use iced::widget::canvas::{
+    use readshot_gpui::widget::canvas::{
         Canvas, Frame, Geometry, Path, Program, Stroke, Text as CanvasText,
     };
-    use iced::Renderer;
 
     let session = state.scroll_session.as_ref();
     let Some(s) = session else {
-        return iced::widget::Space::new()
+        return readshot_gpui::widget::Space::new()
             .width(Length::Fill)
             .height(Length::Fill)
             .into();
@@ -55,15 +54,14 @@ pub(crate) fn scroll_region_view(state: &App) -> Element<'_, Message> {
         fn draw(
             &self,
             _state: &Self::State,
-            renderer: &Renderer,
             _theme: &Theme,
-            bounds: iced::Rectangle,
-            _cursor: iced::mouse::Cursor,
-        ) -> Vec<Geometry<Renderer>> {
-            let mut frame = Frame::new(renderer, bounds.size());
+            bounds: readshot_gpui::Rectangle,
+            _cursor: readshot_gpui::mouse::Cursor,
+        ) -> Vec<Geometry> {
+            let mut frame = Frame::new(bounds.size());
             let path = Path::rectangle(
-                iced::Point::new(self.x, self.y),
-                iced::Size::new(self.w, self.h),
+                readshot_gpui::Point::new(self.x, self.y),
+                readshot_gpui::Size::new(self.w, self.h),
             );
             // Same edge treatment as the capture overlay: 3 px black
             // halo for contrast on light wallpapers, then 1 px white.
@@ -87,8 +85,8 @@ pub(crate) fn scroll_region_view(state: &App) -> Element<'_, Message> {
             let bx = (self.x + inset).clamp(0.0, (bounds.width - badge_w).max(0.0));
             let by = (self.y + inset).clamp(0.0, (bounds.height - badge_h).max(0.0));
             let badge_path = Path::rounded_rectangle(
-                iced::Point::new(bx, by),
-                iced::Size::new(badge_w, badge_h),
+                readshot_gpui::Point::new(bx, by),
+                readshot_gpui::Size::new(badge_w, badge_h),
                 6.0.into(),
             );
             frame.fill(
@@ -100,9 +98,9 @@ pub(crate) fn scroll_region_view(state: &App) -> Element<'_, Message> {
             );
             frame.fill_text(CanvasText {
                 content: label,
-                position: iced::Point::new(bx + 8.0, by + 4.0),
+                position: readshot_gpui::Point::new(bx + 8.0, by + 4.0),
                 color: DARK.t1,
-                size: iced::Pixels(11.5),
+                size: readshot_gpui::Pixels(11.5),
                 font: mono_font(),
                 ..Default::default()
             });
@@ -253,20 +251,19 @@ struct StageMarks {
     ticks: Vec<f32>,
 }
 
-impl<Message> iced::widget::canvas::Program<Message> for StageMarks {
+impl<Message> readshot_gpui::widget::canvas::Program<Message> for StageMarks {
     type State = ();
 
     fn draw(
         &self,
         _state: &Self::State,
-        renderer: &iced::Renderer,
         _theme: &Theme,
-        bounds: iced::Rectangle,
-        _cursor: iced::mouse::Cursor,
-    ) -> Vec<iced::widget::canvas::Geometry> {
-        use iced::widget::canvas::{Frame, Path, Stroke};
-        use iced::{Point, Size};
-        let mut frame = Frame::new(renderer, bounds.size());
+        bounds: readshot_gpui::Rectangle,
+        _cursor: readshot_gpui::mouse::Cursor,
+    ) -> Vec<readshot_gpui::widget::canvas::Geometry> {
+        use readshot_gpui::widget::canvas::{Frame, Path, Stroke};
+        use readshot_gpui::{Point, Size};
+        let mut frame = Frame::new(bounds.size());
         let (w, h) = (bounds.width, bounds.height);
         // Ticks: a dark and a light hairline so they read on any page.
         for &dy in &self.ticks {
@@ -306,12 +303,12 @@ impl<Message> iced::widget::canvas::Program<Message> for StageMarks {
 /// The live stitched strip at full stage width, bottom-anchored so the
 /// newest rows stay in view, with the outline/tick layer on top.
 fn scroll_live_stage<'a>(
-    handle: iced::widget::image::Handle,
+    handle: readshot_gpui::widget::image::Handle,
     strip_h: u32,
     last_frame_rows_scaled: u32,
     joins: std::collections::VecDeque<u32>,
 ) -> Element<'a, Message> {
-    use iced::widget::scrollable::{Direction, Scrollbar};
+    use readshot_gpui::widget::scrollable::{Direction, Scrollbar};
     responsive(move |size| {
         let stage_w = size.width.max(1.0);
         let k = stage_w / PREVIEW_STRIP_W as f32;
@@ -319,21 +316,21 @@ fn scroll_live_stage<'a>(
         // Short strips sit at the bottom of the stage, like the mockup.
         let content_h = img_h.max(size.height);
         let image_layer = container(
-            iced::widget::image(handle.clone())
+            readshot_gpui::widget::image(handle.clone())
                 .width(Length::Fixed(stage_w))
                 .height(Length::Fixed(img_h))
-                .content_fit(iced::ContentFit::Fill),
+                .content_fit(readshot_gpui::ContentFit::Fill),
         )
         .width(Length::Fixed(stage_w))
         .height(Length::Fixed(content_h))
-        .align_y(iced::alignment::Vertical::Bottom);
-        let marks = iced::widget::Canvas::new(StageMarks {
+        .align_y(readshot_gpui::alignment::Vertical::Bottom);
+        let marks = readshot_gpui::widget::Canvas::new(StageMarks {
             outline_h: last_frame_rows_scaled as f32 * k,
             ticks: join_tick_offsets(&joins, stage_w),
         })
         .width(Length::Fixed(stage_w))
         .height(Length::Fixed(content_h));
-        scrollable(iced::widget::stack![image_layer, marks])
+        scrollable(readshot_gpui::widget::stack![image_layer, marks])
             .anchor_bottom()
             .direction(Direction::Vertical(
                 Scrollbar::new().width(0).scroller_width(0),
@@ -349,7 +346,7 @@ fn scroll_live_stage<'a>(
 /// static "Stitching N frames" pill (no spinner animation, so nothing to
 /// freeze under Reduce Motion).
 fn scroll_stitching_stage<'a>(
-    handle: Option<iced::widget::image::Handle>,
+    handle: Option<readshot_gpui::widget::image::Handle>,
     frame_count: usize,
 ) -> Element<'a, Message> {
     let ring = container(
@@ -358,7 +355,7 @@ fn scroll_stitching_stage<'a>(
             .height(Length::Fixed(14.0)),
     )
     .style(|_| container::Style {
-        border: iced::Border {
+        border: readshot_gpui::Border {
             color: DARK.acc,
             width: 2.0,
             radius: 7.0.into(),
@@ -374,7 +371,7 @@ fn scroll_stitching_stage<'a>(
             ))
             .size(TYPE_BODY)
             .color(DARK.t1)
-            .wrapping(iced::widget::text::Wrapping::None),
+            .wrapping(readshot_gpui::widget::text::Wrapping::None),
         ]
         .spacing(10)
         .align_y(Alignment::Center),
@@ -382,7 +379,7 @@ fn scroll_stitching_stage<'a>(
     .padding([9, 14])
     .style(|_| container::Style {
         background: Some(Color::from_rgba(28.0 / 255.0, 28.0 / 255.0, 30.0 / 255.0, 0.95).into()),
-        border: iced::Border {
+        border: readshot_gpui::Border {
             color: DARK.border,
             width: 1.0,
             radius: 999.0.into(),
@@ -403,12 +400,12 @@ fn scroll_stitching_stage<'a>(
             ..Default::default()
         });
     match handle {
-        Some(h) => iced::widget::stack![
+        Some(h) => readshot_gpui::widget::stack![
             container(
-                iced::widget::image(h)
+                readshot_gpui::widget::image(h)
                     .width(Length::Fill)
                     .height(Length::Fill)
-                    .content_fit(iced::ContentFit::Contain),
+                    .content_fit(readshot_gpui::ContentFit::Contain),
             )
             .padding(14)
             .width(Length::Fill)
@@ -434,9 +431,9 @@ fn scroll_hud_button<'a>(
         .font(if kind == ButtonKind::Primary {
             semibold()
         } else {
-            iced::Font::DEFAULT
+            readshot_gpui::Font::DEFAULT
         })
-        .wrapping(iced::widget::text::Wrapping::None)]
+        .wrapping(readshot_gpui::widget::text::Wrapping::None)]
     .spacing(SP2)
     .align_y(Alignment::Center);
     if let Some(k) = chip {
@@ -492,7 +489,7 @@ fn scroll_hud_body(state: &App, window_w: f32) -> Element<'_, Message> {
     .height(Length::Fill)
     .style(|_| container::Style {
         background: Some(DARK.float.into()),
-        border: iced::Border {
+        border: readshot_gpui::Border {
             color: DARK.float_border,
             width: 1.0,
             radius: R_WINDOW.into(),
@@ -510,8 +507,8 @@ fn scroll_hud_header<'a>(
     hud: ScrollHudState,
     compact: bool,
 ) -> Element<'a, Message> {
-    use iced::widget::mouse_area;
-    use iced::widget::tooltip::Position;
+    use readshot_gpui::widget::mouse_area;
+    use readshot_gpui::widget::tooltip::Position;
 
     let stopping = session.stopping;
     let elapsed_secs = session.started_at.elapsed().as_secs_f32();
@@ -537,7 +534,7 @@ fn scroll_hud_header<'a>(
         )
         .style(move |_| container::Style {
             background: Some(dot_color.into()),
-            border: iced::Border {
+            border: readshot_gpui::Border {
                 radius: 4.0.into(),
                 ..Default::default()
             },
@@ -554,7 +551,7 @@ fn scroll_hud_header<'a>(
             }
             .into(),
         ),
-        border: iced::Border {
+        border: readshot_gpui::Border {
             radius: 8.0.into(),
             ..Default::default()
         },
@@ -571,7 +568,7 @@ fn scroll_hud_header<'a>(
             .size(TYPE_BODY)
             .font(semibold())
             .color(DARK.t1)
-            .wrapping(iced::widget::text::Wrapping::None),
+            .wrapping(readshot_gpui::widget::text::Wrapping::None),
     ]
     .spacing(10)
     .align_y(Alignment::Center);
@@ -603,7 +600,7 @@ fn scroll_hud_header<'a>(
         ));
     let header = mouse_area(
         container(header_row)
-            .padding(iced::Padding {
+            .padding(readshot_gpui::Padding {
                 top: 0.0,
                 right: 10.0,
                 bottom: 0.0,
@@ -614,7 +611,7 @@ fn scroll_hud_header<'a>(
             .center_y(Length::Fixed(48.0)),
     )
     .on_press(Message::Scroll(ScrollMsg::HudDragRequested))
-    .interaction(iced::mouse::Interaction::Grab);
+    .interaction(readshot_gpui::mouse::Interaction::Grab);
     header.into()
 }
 
@@ -655,7 +652,7 @@ fn scroll_hud_stage(
             .clip(true)
             .style(|_| container::Style {
                 background: Some(SCROLL_STAGE_BG.into()),
-                border: iced::Border {
+                border: readshot_gpui::Border {
                     color: DARK.border_subtle,
                     width: 1.0,
                     radius: 10.0.into(),
@@ -679,14 +676,14 @@ fn scroll_hud_footer<'a>(
     window_w: f32,
     frame_count: usize,
 ) -> Element<'a, Message> {
-    use iced::widget::tooltip::Position;
+    use readshot_gpui::widget::tooltip::Position;
 
     // ---- Footer: count, output size, limit bar, buttons.
     let limit = hud == ScrollHudState::Limit;
     let count = text(frame_count.to_string())
         .size(TYPE_DISPLAY)
-        .font(iced::Font {
-            weight: iced::font::Weight::Semibold,
+        .font(readshot_gpui::Font {
+            weight: readshot_gpui::font::Weight::Semibold,
             ..mono_font()
         })
         .color(if frame_count == 0 { DARK.t3 } else { DARK.t1 });
@@ -697,7 +694,7 @@ fn scroll_hud_footer<'a>(
     })
     .size(TYPE_BODY)
     .color(DARK.t3)
-    .wrapping(iced::widget::text::Wrapping::None);
+    .wrapping(readshot_gpui::widget::text::Wrapping::None);
     let count_row = row![count, label].spacing(SP2).align_y(Alignment::End);
     let dims = (session.stitched_rows > 0).then(|| {
         text(format!(
@@ -708,7 +705,7 @@ fn scroll_hud_footer<'a>(
         .size(TYPE_CAPTION)
         .font(mono_font())
         .color(DARK.t3)
-        .wrapping(iced::widget::text::Wrapping::None)
+        .wrapping(readshot_gpui::widget::text::Wrapping::None)
     });
     let stats: Element<'_, Message> = match dims {
         Some(d) if compact => column![count_row, d].spacing(2).into(),
@@ -728,7 +725,7 @@ fn scroll_hud_footer<'a>(
                 .width(Length::FillPortion(filled))
                 .style(move |_| container::Style {
                     background: Some(bar_color.into()),
-                    border: iced::Border {
+                    border: readshot_gpui::Border {
                         radius: 2.0.into(),
                         ..Default::default()
                     },
@@ -744,7 +741,7 @@ fn scroll_hud_footer<'a>(
         .height(Length::Fixed(3.0))
         .style(|_| container::Style {
             background: Some(Color::from_rgba(1.0, 1.0, 1.0, 0.08).into()),
-            border: iced::Border {
+            border: readshot_gpui::Border {
                 radius: 2.0.into(),
                 ..Default::default()
             },
@@ -764,7 +761,7 @@ fn scroll_hud_footer<'a>(
                 text(scroll_discard_prompt(frame_count))
                     .size(TYPE_CAPTION)
                     .color(DARK.danger)
-                    .wrapping(iced::widget::text::Wrapping::Word),
+                    .wrapping(readshot_gpui::widget::text::Wrapping::Word),
             );
             footer = footer.push(Space::new().height(Length::Fixed(10.0)));
             row![
@@ -799,7 +796,7 @@ fn scroll_hud_footer<'a>(
                     text(SCROLL_TOO_FAST_HINT)
                         .size(TYPE_CAPTION)
                         .color(DARK.warn)
-                        .wrapping(iced::widget::text::Wrapping::Word),
+                        .wrapping(readshot_gpui::widget::text::Wrapping::Word),
                 );
                 footer = footer.push(Space::new().height(Length::Fixed(10.0)));
             }
@@ -829,7 +826,7 @@ fn scroll_hud_footer<'a>(
         }
     };
     let footer = container(footer.push(buttons))
-        .padding(iced::Padding {
+        .padding(readshot_gpui::Padding {
             top: 12.0,
             right: 14.0,
             bottom: 14.0,
@@ -978,25 +975,24 @@ fn highlighted_text<'a>(
     p: &'static Palette,
     base: Color,
     size: f32,
-) -> iced::widget::text::Rich<'a, (), Message> {
-    let spans: Vec<iced::widget::text::Span<'a, (), iced::Font>> = highlight_spans(content, query)
+) -> readshot_gpui::widget::Text<'a> {
+    let spans = highlight_spans(content, query)
         .into_iter()
         .map(|(segment, hit)| {
-            let s = iced::widget::span(segment);
+            let s = readshot_gpui::widget::span(segment);
             if hit {
                 s.color(p.t1).background(p.acc_tint)
             } else {
                 s.color(base)
             }
-        })
-        .collect();
-    iced::widget::rich_text(spans).size(size)
+        });
+    readshot_gpui::widget::rich_text(spans).size(size)
 }
 
-pub(crate) fn semibold() -> iced::Font {
-    iced::Font {
-        weight: iced::font::Weight::Semibold,
-        ..iced::Font::DEFAULT
+pub(crate) fn semibold() -> readshot_gpui::Font {
+    readshot_gpui::Font {
+        weight: readshot_gpui::font::Weight::Semibold,
+        ..readshot_gpui::Font::DEFAULT
     }
 }
 
@@ -1070,8 +1066,8 @@ fn history_title_row<'a>(
     shown: usize,
     visible_text_count: usize,
 ) -> Element<'a, Message> {
-    use iced::widget::tooltip::Position;
-    use iced::widget::{stack, text_input};
+    use readshot_gpui::widget::tooltip::Position;
+    use readshot_gpui::widget::{stack, text_input};
 
     // --- Title row: heading · search · Copy Visible Text · Clear All ---
     let count_caption = if total == 0 {
@@ -1084,10 +1080,10 @@ fn history_title_row<'a>(
     // typed text.
     let caption_room = history_count_room(&count_caption);
     let search_input = text_input("Search text", &state.history_search)
-        .id(iced::widget::Id::new(HISTORY_SEARCH_ID))
+        .id(readshot_gpui::widget::Id::new(HISTORY_SEARCH_ID))
         .on_input(|a| Message::History(HistoryMsg::SearchChanged(a)))
         .width(Length::Fill)
-        .padding(iced::Padding {
+        .padding(readshot_gpui::Padding {
             top: 6.0,
             bottom: 6.0,
             left: 30.0,
@@ -1194,10 +1190,10 @@ fn history_title_row<'a>(
         .push(clear_controls)
         .spacing(SP3)
         .align_y(Alignment::Center)
-        .padding(iced::Padding {
+        .padding(readshot_gpui::Padding {
             left: TITLEBAR_INSET_LEFT,
             right: 12.0,
-            ..iced::Padding::ZERO
+            ..readshot_gpui::Padding::ZERO
         })
         .width(Length::Fill)
         .height(Length::Fixed(TITLEBAR_HEIGHT));
@@ -1322,7 +1318,7 @@ fn history_status_toast(state: &App, p: &'static Palette) -> Option<Element<'sta
             Some(Message::History(HistoryMsg::StatusDismissed)),
             false,
             ICON_BTN_XS,
-            iced::widget::tooltip::Position::Top,
+            readshot_gpui::widget::tooltip::Position::Top,
         )
     });
     Some(toast(kind, status.text.clone(), action))
@@ -1334,7 +1330,7 @@ fn history_split<'a>(
     visible: &[&'a readshot_core::CaptureRecord],
     width: f32,
 ) -> Element<'a, Message> {
-    use iced::widget::{image as image_widget, mouse_area};
+    use readshot_gpui::widget::{image as image_widget, mouse_area};
 
     let list_w = if width >= HISTORY_LIST_WIDTH * 2.2 {
         HISTORY_LIST_WIDTH
@@ -1347,7 +1343,7 @@ fn history_split<'a>(
         return Space::new().into();
     };
 
-    // Render at most a page of rows. iced 0.14 has no virtual list, so
+    // Render at most a page of rows. readshot-gpui has no virtual list, so
     // an Unlimited-retention history would otherwise build a thumbnail
     // widget for every record on open.
     let page_limit = state.history_page_limit.max(1);
@@ -1362,7 +1358,7 @@ fn history_split<'a>(
                 image_widget(super::history_images::history_image_handle(&path))
                     .width(Length::Fixed(HISTORY_THUMB_W - 2.0))
                     .height(Length::Fixed(HISTORY_THUMB_H - 2.0))
-                    .content_fit(iced::ContentFit::Cover)
+                    .content_fit(readshot_gpui::ContentFit::Cover)
                     .border_radius(R_CHIP - 1.0),
             )
             .padding(1)
@@ -1376,9 +1372,9 @@ fn history_split<'a>(
                 .center_y(Length::Fixed(HISTORY_THUMB_H))
                 .style(|theme| container::Style {
                     background: Some(palette_for(theme).hover.into()),
-                    border: iced::Border {
+                    border: readshot_gpui::Border {
                         radius: R_CHIP.into(),
-                        ..iced::Border::default()
+                        ..readshot_gpui::Border::default()
                     },
                     ..container::Style::default()
                 })
@@ -1392,9 +1388,9 @@ fn history_split<'a>(
                 p.t1,
                 TYPE_BODY,
             )
-            .font(iced::Font {
-                weight: iced::font::Weight::Medium,
-                ..iced::Font::DEFAULT
+            .font(readshot_gpui::Font {
+                weight: readshot_gpui::font::Weight::Medium,
+                ..readshot_gpui::Font::DEFAULT
             })
             .wrapping(text::Wrapping::None)
             .into(),
@@ -1435,7 +1431,7 @@ fn history_split<'a>(
             let p = palette_for(theme);
             container::Style {
                 background: is_selected.then(|| history_selected_fill(p).into()),
-                border: iced::Border {
+                border: readshot_gpui::Border {
                     color: if is_selected {
                         history_selected_border(p)
                     } else {
@@ -1451,7 +1447,7 @@ fn history_split<'a>(
             mouse_area(row_widget)
                 .on_press(Message::History(HistoryMsg::Select(r.id)))
                 .on_double_click(Message::History(HistoryMsg::OpenInEditor(r.id)))
-                .interaction(iced::mouse::Interaction::Pointer),
+                .interaction(readshot_gpui::mouse::Interaction::Pointer),
         );
     }
     // "Show More" pager whenever matches exceed the rendered page.
@@ -1492,7 +1488,7 @@ fn history_split<'a>(
     .width(Length::Fill);
 
     let mut list_col = column![scrollable(list)
-        .direction(iced::widget::scrollable::Direction::Vertical(
+        .direction(readshot_gpui::widget::scrollable::Direction::Vertical(
             slim_scrollbar(),
         ))
         .height(Length::Fill)];
@@ -1578,7 +1574,7 @@ fn history_selected_preview<'a>(
     p: &'static Palette,
 ) -> Element<'a, Message> {
     use crate::icons::AppIcon;
-    use iced::widget::image as image_widget;
+    use readshot_gpui::widget::image as image_widget;
 
     let shown = history_png_path(root, record)
         .filter(|p| p.exists())
@@ -1596,7 +1592,7 @@ fn history_selected_preview<'a>(
                     image_widget(handle.clone())
                         .width(Length::Fixed(w))
                         .height(Length::Fixed(h))
-                        .content_fit(iced::ContentFit::Contain),
+                        .content_fit(readshot_gpui::ContentFit::Contain),
                 )
                 .padding(1)
                 .style(|theme| capture_outline_style(theme, 0.0)),
@@ -1667,7 +1663,7 @@ fn history_selected_text<'a>(
             )
             .padding([10, 12]),
         )
-        .direction(iced::widget::scrollable::Direction::Vertical(
+        .direction(readshot_gpui::widget::scrollable::Direction::Vertical(
             slim_scrollbar(),
         ))
         .height(Length::Fill)
@@ -1701,7 +1697,7 @@ fn history_selected_actions<'a>(
     has_text: bool,
 ) -> (Option<Element<'a, Message>>, Element<'a, Message>) {
     use crate::icons::AppIcon;
-    use iced::widget::tooltip::Position;
+    use readshot_gpui::widget::tooltip::Position;
 
     // Two-stage delete, like Clear All: the icon arms; armed shows its
     // consequence and a solid "Delete Capture" plus Cancel on a row of
@@ -1863,14 +1859,17 @@ pub(crate) fn contain_fit(natural: (f32, f32), area: (f32, f32)) -> (f32, f32) {
 
 /// A 1 px `border` outline around a capture image, so a white
 /// screenshot does not dissolve into a white surface in Light mode.
-pub(crate) fn capture_outline_style(theme: &Theme, radius: f32) -> iced::widget::container::Style {
-    iced::widget::container::Style {
-        border: iced::Border {
+pub(crate) fn capture_outline_style(
+    theme: &Theme,
+    radius: f32,
+) -> readshot_gpui::widget::container::Style {
+    readshot_gpui::widget::container::Style {
+        border: readshot_gpui::Border {
             color: palette_for(theme).border,
             width: 1.0,
             radius: radius.into(),
         },
-        ..iced::widget::container::Style::default()
+        ..readshot_gpui::widget::container::Style::default()
     }
 }
 
@@ -1885,11 +1884,13 @@ pub(crate) fn history_selected_border(p: &Palette) -> Color {
 }
 
 /// Preview and text boxes in the detail pane.
-pub(crate) fn history_selected_panel_style(theme: &Theme) -> iced::widget::container::Style {
+pub(crate) fn history_selected_panel_style(
+    theme: &Theme,
+) -> readshot_gpui::widget::container::Style {
     let p = palette_for(theme);
-    iced::widget::container::Style {
+    readshot_gpui::widget::container::Style {
         background: Some(p.bg.into()),
-        border: iced::Border {
+        border: readshot_gpui::Border {
             color: p.border_subtle,
             width: 1.0,
             radius: R_BUTTON.into(),
@@ -1960,7 +1961,7 @@ fn editor_tool_layer<'a>(
     p: &'static Palette,
 ) -> Element<'a, Message> {
     use crate::icons::AppIcon;
-    use iced::widget::tooltip::Position;
+    use readshot_gpui::widget::tooltip::Position;
 
     let active_tool = ed.model.active_tool();
     let busy = ed.busy;
@@ -2003,9 +2004,9 @@ fn editor_tool_layer<'a>(
     let tool_layer = container(container(tool_bar).padding(4).style(floating_bar_style))
         .width(Length::Fill)
         .height(Length::Fill)
-        .padding(iced::Padding {
+        .padding(readshot_gpui::Padding {
             top: TITLEBAR_HEIGHT + 8.0,
-            ..iced::Padding::ZERO
+            ..readshot_gpui::Padding::ZERO
         })
         .align_x(Alignment::Center)
         .align_y(Alignment::Start);
@@ -2046,7 +2047,6 @@ fn editor_stage<'a>(state: &'a App, ed: &'a EditorSession) -> Element<'a, Messag
     let bubble_covers = ed.magnifier_bubble_covers();
     let beautify = ed.model.beautify();
     let zoom = ed.zoom;
-    let display_scale = ed.display_scale;
     let editor_shift_held = state.editor_shift_held;
     let selected_preview = ed
         .move_drag
@@ -2113,7 +2113,6 @@ fn editor_stage<'a>(state: &'a App, ed: &'a EditorSession) -> Element<'a, Messag
         let content_w = output_w.max(available.width);
         let content_h = output_h.max(available.height);
 
-        let filter = editor_image_filter(scale, display_scale);
         let needs_horizontal_scroll = output_w > available.width + 0.5;
         let needs_vertical_scroll = output_h > available.height + 0.5;
         if !(needs_horizontal_scroll || needs_vertical_scroll) {
@@ -2143,13 +2142,8 @@ fn editor_stage<'a>(state: &'a App, ed: &'a EditorSession) -> Element<'a, Messag
             image_offset,
         });
 
-        let image_layer = stage_image_layer(
-            &image_handle,
-            shown_part,
-            scale,
-            (displayed_w, displayed_h),
-            filter,
-        );
+        let image_layer =
+            stage_image_layer(&image_handle, shown_part, scale, (displayed_w, displayed_h));
         let canvas_layer =
             stage_canvas_layer(ed, &inputs, scale, viewport, (displayed_w, displayed_h));
         let editable_layers = stage_editable_layers(
@@ -2197,7 +2191,7 @@ fn editor_stage<'a>(state: &'a App, ed: &'a EditorSession) -> Element<'a, Messag
     let stage = container(image_area_content)
         .width(Length::Fill)
         .height(Length::Fill)
-        .padding(iced::Padding {
+        .padding(readshot_gpui::Padding {
             top: EDITOR_STAGE_PAD_TOP,
             bottom: EDITOR_STAGE_PAD_BOTTOM,
             left: EDITOR_STAGE_PAD_SIDE,
@@ -2210,27 +2204,24 @@ fn editor_stage<'a>(state: &'a App, ed: &'a EditorSession) -> Element<'a, Messag
 /// The image on the stage: the present render, or the visible part of
 /// the previous one while a render is in flight.
 fn stage_image_layer<'a>(
-    image_handle: &iced::widget::image::Handle,
+    image_handle: &readshot_gpui::widget::image::Handle,
     shown_part: Option<Option<ShownPart>>,
     scale: f32,
     (displayed_w, displayed_h): (f32, f32),
-    filter: iced::widget::image::FilterMethod,
 ) -> Element<'a, Message> {
     let image: Element<'_, Message> = match shown_part {
-        None => iced::widget::image(image_handle.clone())
+        None => readshot_gpui::widget::image(image_handle.clone())
             .width(Length::Fixed(displayed_w))
             .height(Length::Fixed(displayed_h))
-            .content_fit(iced::ContentFit::Contain)
-            .filter_method(filter)
+            .content_fit(readshot_gpui::ContentFit::Contain)
             .into(),
         Some(None) => Space::new().into(),
-        Some(Some(part)) => iced::widget::pin(
-            iced::widget::image(image_handle.clone())
+        Some(Some(part)) => readshot_gpui::widget::pin(
+            readshot_gpui::widget::image(image_handle.clone())
                 .crop(part.region)
                 .width(Length::Fixed(part.size.0 * scale))
                 .height(Length::Fixed(part.size.1 * scale))
-                .content_fit(iced::ContentFit::Fill)
-                .filter_method(filter),
+                .content_fit(readshot_gpui::ContentFit::Fill),
         )
         .x(part.at.0 * scale)
         .y(part.at.1 * scale)
@@ -2253,7 +2244,7 @@ fn stage_canvas_layer<'a>(
     viewport: Option<readshot_core::RectLike>,
     (displayed_w, displayed_h): (f32, f32),
 ) -> Element<'a, Message> {
-    use iced::widget::canvas::Canvas;
+    use readshot_gpui::widget::canvas::Canvas;
     use readshot_ui::editor::canvas::EditorCanvas;
 
     let has_selected_annotation = ed.model.selected_annotation().is_some();
@@ -2321,7 +2312,7 @@ fn stage_editable_layers<'a>(
     scale: f32,
     (displayed_w, displayed_h): (f32, f32),
 ) -> Element<'a, Message> {
-    use iced::widget::{stack, Space as IcedSpace};
+    use readshot_gpui::widget::{stack, Space as IcedSpace};
 
     let (image_w, image_h) = ed.effective_image_size();
     let image_offset = ed.crop_offset();
@@ -2339,7 +2330,7 @@ fn stage_editable_layers<'a>(
                 text(content)
                     .size(TYPE_BODY)
                     .style(text_t2)
-                    .wrapping(iced::widget::text::Wrapping::Word),
+                    .wrapping(readshot_gpui::widget::text::Wrapping::Word),
             )
             .padding(8)
             .width(Length::Fill)
@@ -2351,7 +2342,7 @@ fn stage_editable_layers<'a>(
             // Cmd/Ctrl+Enter → commit; plain Enter falls through to
             // the default (newline). Clicking a button also commits
             // / cancels (below).
-            iced::widget::text_editor(content)
+            readshot_gpui::widget::text_editor(content)
                 .placeholder(TEXT_PLACEHOLDER)
                 .on_action(|a| Message::Editor(EditorMsg::TextAction(a)))
                 .key_binding(editor_text_key_binding)
@@ -2366,7 +2357,7 @@ fn stage_editable_layers<'a>(
                 text(pending.content.clone())
                     .size(TYPE_BODY)
                     .style(text_t1)
-                    .wrapping(iced::widget::text::Wrapping::Word),
+                    .wrapping(readshot_gpui::widget::text::Wrapping::Word),
             )
             .padding(8)
             .width(Length::Fill)
@@ -2408,22 +2399,26 @@ fn stage_editable_layers<'a>(
 
 /// The stage's content in a scrollable when it overflows the stage.
 fn stage_scroll_layer<'a>(
-    content: iced::widget::Container<'a, Message>,
+    content: readshot_gpui::widget::Container<'a, Message>,
     needs_horizontal_scroll: bool,
     needs_vertical_scroll: bool,
 ) -> Element<'a, Message> {
     if needs_horizontal_scroll || needs_vertical_scroll {
         let scroll_direction = match (needs_horizontal_scroll, needs_vertical_scroll) {
-            (true, true) => iced::widget::scrollable::Direction::Both {
+            (true, true) => readshot_gpui::widget::scrollable::Direction::Both {
                 vertical: slim_scrollbar(),
                 horizontal: slim_scrollbar(),
             },
-            (true, false) => iced::widget::scrollable::Direction::Horizontal(slim_scrollbar()),
-            (false, true) => iced::widget::scrollable::Direction::Vertical(slim_scrollbar()),
+            (true, false) => {
+                readshot_gpui::widget::scrollable::Direction::Horizontal(slim_scrollbar())
+            }
+            (false, true) => {
+                readshot_gpui::widget::scrollable::Direction::Vertical(slim_scrollbar())
+            }
             (false, false) => unreachable!("scroll layer only wraps overflowing content"),
         };
         scrollable(content)
-            .id(iced::widget::Id::new(EDITOR_STAGE_ID))
+            .id(readshot_gpui::widget::Id::new(EDITOR_STAGE_ID))
             .direction(scroll_direction)
             .on_scroll(|v| {
                 let o = v.absolute_offset();
@@ -2448,7 +2443,7 @@ fn editor_title_layer<'a>(
 ) -> Element<'a, Message> {
     use crate::editor::EditorPopover;
     use crate::icons::AppIcon;
-    use iced::widget::tooltip::Position;
+    use readshot_gpui::widget::tooltip::Position;
 
     let mono = mono_font();
     let busy = ed.busy;
@@ -2458,7 +2453,7 @@ fn editor_title_layer<'a>(
     // --- Title row: capture size + zoom ---
     let size_label = editor_size_label(ed);
     // In Fit mode the scale is only known once the stage has laid out
-    // (it depends on the stage size), and iced re-runs layout — not
+    // (it depends on the stage size), and readshot-gpui re-runs layout — not
     // `view` — on a window resize. So the zoom readout is built inside a
     // `responsive`, which runs during layout after the stage (the stack's
     // first layer) has recorded its scale.
@@ -2478,7 +2473,7 @@ fn editor_title_layer<'a>(
                         .font(mono)
                         .size(TYPE_CAPTION)
                         .style(text_t3)
-                        .wrapping(iced::widget::text::Wrapping::None),
+                        .wrapping(readshot_gpui::widget::text::Wrapping::None),
                 )
                 .width(Length::Fill)
                 .clip(true),
@@ -2537,10 +2532,10 @@ fn editor_title_layer<'a>(
             ))
             .spacing(SP2)
             .align_y(Alignment::Center)
-            .padding(iced::Padding {
+            .padding(readshot_gpui::Padding {
                 left: TITLEBAR_INSET_LEFT,
                 right: 12.0,
-                ..iced::Padding::ZERO
+                ..readshot_gpui::Padding::ZERO
             })
             .width(Length::Fill)
             .height(Length::Fixed(TITLEBAR_HEIGHT))
@@ -2569,9 +2564,9 @@ fn editor_options_layer<'a>(ed: &'a EditorSession, p: &'static Palette) -> Eleme
         container(text(EYEDROPPER_HINT).size(TYPE_CAPTION).style(text_t2))
             .width(Length::Fill)
             .height(Length::Fill)
-            .padding(iced::Padding {
+            .padding(readshot_gpui::Padding {
                 top: EDITOR_HINT_TOP,
-                ..iced::Padding::ZERO
+                ..readshot_gpui::Padding::ZERO
             })
             .align_x(Alignment::Center)
             .align_y(Alignment::Start)
@@ -2581,9 +2576,9 @@ fn editor_options_layer<'a>(ed: &'a EditorSession, p: &'static Palette) -> Eleme
             Some(bar) => container(bar)
                 .width(Length::Fill)
                 .height(Length::Fill)
-                .padding(iced::Padding {
+                .padding(readshot_gpui::Padding {
                     top: EDITOR_OPTIONS_TOP,
-                    ..iced::Padding::ZERO
+                    ..readshot_gpui::Padding::ZERO
                 })
                 .align_x(Alignment::Center)
                 .align_y(Alignment::Start)
@@ -2597,9 +2592,9 @@ fn editor_options_layer<'a>(ed: &'a EditorSession, p: &'static Palette) -> Eleme
                 container(text(hint_str).size(TYPE_CAPTION).style(text_t2))
                     .width(Length::Fill)
                     .height(Length::Fill)
-                    .padding(iced::Padding {
+                    .padding(readshot_gpui::Padding {
                         top: EDITOR_HINT_TOP,
-                        ..iced::Padding::ZERO
+                        ..readshot_gpui::Padding::ZERO
                     })
                     .align_x(Alignment::Center)
                     .align_y(Alignment::Start)
@@ -2615,7 +2610,7 @@ fn editor_toast_layer<'a>(
     ed: &'a EditorSession,
     p: &'static Palette,
 ) -> Option<Element<'a, Message>> {
-    use iced::widget::tooltip::Position;
+    use readshot_gpui::widget::tooltip::Position;
 
     let busy = ed.busy;
     // --- Status toast above the action bar ---
@@ -2706,9 +2701,9 @@ fn editor_toast_layer<'a>(
         container(toast(kind, s, action))
             .width(Length::Fill)
             .height(Length::Fill)
-            .padding(iced::Padding {
+            .padding(readshot_gpui::Padding {
                 bottom: EDITOR_TOAST_BOTTOM,
-                ..iced::Padding::ZERO
+                ..readshot_gpui::Padding::ZERO
             })
             .align_x(Alignment::Center)
             .align_y(Alignment::End)
@@ -2719,7 +2714,7 @@ fn editor_toast_layer<'a>(
 /// The floating action bar: undo / redo, the outputs and Discard.
 fn editor_action_layer<'a>(ed: &'a EditorSession, p: &'static Palette) -> Element<'a, Message> {
     use crate::icons::AppIcon;
-    use iced::widget::tooltip::Position;
+    use readshot_gpui::widget::tooltip::Position;
 
     let busy = ed.busy;
     let icon_color = |enabled: bool| if enabled { p.t2 } else { dimmed(p.t2) };
@@ -2825,9 +2820,9 @@ fn editor_action_layer<'a>(ed: &'a EditorSession, p: &'static Palette) -> Elemen
     let action_layer = container(container(action_bar).padding(4).style(floating_bar_style))
         .width(Length::Fill)
         .height(Length::Fill)
-        .padding(iced::Padding {
+        .padding(readshot_gpui::Padding {
             bottom: EDITOR_ACTION_BAR_BOTTOM,
-            ..iced::Padding::ZERO
+            ..readshot_gpui::Padding::ZERO
         })
         .align_x(Alignment::Center)
         .align_y(Alignment::End);
@@ -2843,14 +2838,14 @@ fn editor_popover_layers<'a>(
     layers: &mut Vec<Element<'a, Message>>,
 ) {
     use crate::editor::EditorPopover;
-    use iced::widget::{mouse_area, opaque, Space as IcedSpace};
+    use readshot_gpui::widget::{mouse_area, opaque, Space as IcedSpace};
 
     let mono = mono_font();
     let busy = ed.busy;
     layers.push(
         mouse_area(IcedSpace::new().width(Length::Fill).height(Length::Fill))
             .on_press(Message::Editor(EditorMsg::PopoverClosed))
-            .interaction(iced::mouse::Interaction::Idle)
+            .interaction(readshot_gpui::mouse::Interaction::Idle)
             .into(),
     );
     let body = match which {
@@ -2876,9 +2871,9 @@ fn editor_popover_layers<'a>(
     let placed = match which {
         // Color and width open from the options bar: under it.
         EditorPopover::Color | EditorPopover::Width => container(card)
-            .padding(iced::Padding {
+            .padding(readshot_gpui::Padding {
                 top: EDITOR_POPOVER_TOP,
-                ..iced::Padding::ZERO
+                ..readshot_gpui::Padding::ZERO
             })
             .align_y(Alignment::Start)
             .width(Length::Fill)
@@ -2886,10 +2881,10 @@ fn editor_popover_layers<'a>(
             .align_x(Alignment::Center),
         // Image and Resize open under the title row, at the right.
         EditorPopover::Image | EditorPopover::Resize => container(card)
-            .padding(iced::Padding {
+            .padding(readshot_gpui::Padding {
                 top: TITLEBAR_HEIGHT + 4.0,
                 right: 12.0,
-                ..iced::Padding::ZERO
+                ..readshot_gpui::Padding::ZERO
             })
             .align_y(Alignment::Start)
             .width(Length::Fill)
@@ -2908,20 +2903,20 @@ fn editor_with_panel<'a>(
     mode: PanelMode,
     layers: Vec<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    use iced::widget::{mouse_area, opaque, stack, Space as IcedSpace};
+    use readshot_gpui::widget::{mouse_area, opaque, stack, Space as IcedSpace};
 
     // Everything above is the canvas area. The side panel docks beside
     // it (the stack is narrower, so its centered bars follow the canvas).
     // In narrow windows it is collapsed (title-row button only), or open
     // as a temporary overlay that a click outside closes.
-    let canvas_area: Element<'_, Message> = iced::widget::Stack::with_children(layers)
+    let canvas_area: Element<'_, Message> = readshot_gpui::widget::Stack::with_children(layers)
         .width(Length::Fill)
         .height(Length::Fill)
         .into();
     let scrim = |msg: Message| {
         mouse_area(IcedSpace::new().width(Length::Fill).height(Length::Fill))
             .on_press(msg)
-            .interaction(iced::mouse::Interaction::Idle)
+            .interaction(readshot_gpui::mouse::Interaction::Idle)
     };
     match mode {
         PanelMode::Hidden | PanelMode::Collapsed => canvas_area,
@@ -2985,7 +2980,7 @@ fn editor_zoom_segment(
     p: &'static Palette,
 ) -> Element<'static, Message> {
     use crate::icons::AppIcon;
-    use iced::widget::tooltip::Position;
+    use readshot_gpui::widget::tooltip::Position;
     let icon_color = |enabled: bool| {
         if enabled {
             p.t2
@@ -3089,7 +3084,7 @@ pub(crate) fn bar_button<'a>(
     kind: ButtonKind,
     size: ButtonSize,
     msg: Option<Message>,
-) -> iced::widget::Button<'a, Message> {
+) -> readshot_gpui::widget::Button<'a, Message> {
     let mut b = button(container(content).center_y(Length::Fill))
         .height(Length::Fixed(size.height()))
         .padding([0.0, size.padding_x()])
@@ -3100,13 +3095,13 @@ pub(crate) fn bar_button<'a>(
     b
 }
 
-pub(crate) fn popover_heading<'a>(label: &'a str) -> iced::widget::Text<'a> {
+pub(crate) fn popover_heading<'a>(label: &'a str) -> readshot_gpui::widget::Text<'a> {
     text(label)
         .size(TYPE_CAPTION)
         .style(text_t2)
-        .font(iced::Font {
-            weight: iced::font::Weight::Semibold,
-            ..iced::Font::DEFAULT
+        .font(readshot_gpui::Font {
+            weight: readshot_gpui::font::Weight::Semibold,
+            ..readshot_gpui::Font::DEFAULT
         })
 }
 
@@ -3114,14 +3109,14 @@ fn width_popover<'a>(
     line_width: f32,
     color: readshot_core::Rgba,
     busy: bool,
-    mono: iced::Font,
+    mono: readshot_gpui::Font,
 ) -> Element<'a, Message> {
     use readshot_ui::editor::toolbar::{MAX_LINE_WIDTH, MIN_LINE_WIDTH};
     const W: f32 = 220.0;
     let control: Element<'a, Message> = if busy {
         passive_line_width_control_sized(line_width, W)
     } else {
-        iced::widget::slider(MIN_LINE_WIDTH..=MAX_LINE_WIDTH, line_width, |a| {
+        readshot_gpui::widget::slider(MIN_LINE_WIDTH..=MAX_LINE_WIDTH, line_width, |a| {
             Message::Editor(EditorMsg::LineWidthPreview(a))
         })
         .step(0.5_f32)
@@ -3138,7 +3133,7 @@ fn width_popover<'a>(
         )
         .style(move |_theme: &Theme| container::Style {
             background: Some(stroke.into()),
-            border: iced::Border {
+            border: readshot_gpui::Border {
                 radius: 2.0.into(),
                 ..Default::default()
             },
@@ -3151,7 +3146,7 @@ fn width_popover<'a>(
     .center_y(Length::Fixed(34.0))
     .style(|theme: &Theme| container::Style {
         background: Some(palette_for(theme).hover.into()),
-        border: iced::Border {
+        border: readshot_gpui::Border {
             radius: 7.0.into(),
             ..Default::default()
         },
@@ -3196,7 +3191,7 @@ pub(crate) fn editor_chrome_style(theme: &Theme) -> container::Style {
     let p = palette_for(theme);
     container::Style {
         background: Some(p.float.into()),
-        border: iced::Border {
+        border: readshot_gpui::Border {
             color: p.border,
             width: 1.0,
             radius: 8.0.into(),
@@ -3218,12 +3213,12 @@ pub(crate) fn inline_text_box_style(theme: &Theme) -> container::Style {
 /// text colors so it reads in light and dark.
 pub(crate) fn inline_text_editor_style(
     theme: &Theme,
-    _status: iced::widget::text_editor::Status,
-) -> iced::widget::text_editor::Style {
+    _status: readshot_gpui::widget::text_editor::Status,
+) -> readshot_gpui::widget::text_editor::Style {
     let p = palette_for(theme);
-    iced::widget::text_editor::Style {
+    readshot_gpui::widget::text_editor::Style {
         background: Color::TRANSPARENT.into(),
-        border: iced::Border {
+        border: readshot_gpui::Border {
             color: Color::TRANSPARENT,
             width: 0.0,
             radius: 5.0.into(),
@@ -3239,7 +3234,7 @@ pub(crate) fn inline_text_editor_style(
 /// drag. Close lives in the hover control bar (and esc / ⌘W).
 pub(crate) fn pin_view(state: &App, id: window::Id) -> Element<'_, Message> {
     use crate::icons::AppIcon;
-    use iced::widget::{mouse_area, stack};
+    use readshot_gpui::widget::{mouse_area, stack};
     let Some(pin) = state.pins.get(&id) else {
         return container(text("(no pin)"))
             .width(Length::Fill)
@@ -3249,10 +3244,10 @@ pub(crate) fn pin_view(state: &App, id: window::Id) -> Element<'_, Message> {
     let handle = pin.handle.clone();
     let opacity = pin.opacity;
     let locked = pin.locked;
-    let img = iced::widget::image(handle)
+    let img = readshot_gpui::widget::image(handle)
         .width(Length::Fill)
         .height(Length::Fill)
-        .content_fit(iced::ContentFit::Contain)
+        .content_fit(readshot_gpui::ContentFit::Contain)
         .opacity(opacity);
     // Double-click toggles the lock instead of destroying the pin —
     // the audit flagged the previous "double-click closes" as a
@@ -3265,7 +3260,7 @@ pub(crate) fn pin_view(state: &App, id: window::Id) -> Element<'_, Message> {
     } else {
         drag_area
             .on_press(Message::Editor(EditorMsg::Pin(PinMsg::DragRequested(id))))
-            .interaction(iced::mouse::Interaction::Grab)
+            .interaction(readshot_gpui::mouse::Interaction::Grab)
             .into()
     };
 
@@ -3277,7 +3272,7 @@ pub(crate) fn pin_view(state: &App, id: window::Id) -> Element<'_, Message> {
     // for Reduce Motion to suppress).
     let hovered = state.hovered_pin == Some(id);
     let controls_layer: Element<'_, Message> = responsive(move |available| {
-        let pos = iced::widget::tooltip::Position::Bottom;
+        let pos = readshot_gpui::widget::tooltip::Position::Bottom;
         let lock_name = if locked { "Unlock" } else { "Lock" };
         let lock = icon_button(
             AppIcon::Lock,
@@ -3296,7 +3291,7 @@ pub(crate) fn pin_view(state: &App, id: window::Id) -> Element<'_, Message> {
                 .center_y(Length::Fixed(24.0))
                 .style(|_| container::Style {
                     background: Some(Color::from_rgba(0.0, 0.0, 0.0, 0.6).into()),
-                    border: iced::Border {
+                    border: readshot_gpui::Border {
                         radius: 7.0.into(),
                         ..Default::default()
                     },
@@ -3350,7 +3345,7 @@ pub(crate) fn pin_view(state: &App, id: window::Id) -> Element<'_, Message> {
                     ),
                     text(format!("{:.0}%", opacity * 100.0))
                         .size(TYPE_CAPTION)
-                        .font(iced::Font::MONOSPACE)
+                        .font(readshot_gpui::Font::MONOSPACE)
                         .color(DARK.t2),
                     icon_button(
                         AppIcon::Plus,
@@ -3370,7 +3365,7 @@ pub(crate) fn pin_view(state: &App, id: window::Id) -> Element<'_, Message> {
                 .into()
             };
         let chrome = container(bar).padding(3).style(|theme| container::Style {
-            border: iced::Border {
+            border: readshot_gpui::Border {
                 radius: 9.0.into(),
                 ..floating_bar_style(theme).border
             },
@@ -3430,7 +3425,7 @@ pub(crate) fn passive_line_width_control_sized(
     let fill_w = control_width * line_width_fraction(width);
     container(
         container(
-            iced::widget::Space::new()
+            readshot_gpui::widget::Space::new()
                 .width(Length::Fixed(fill_w))
                 .height(Length::Fixed(4.0)),
         )
@@ -3442,7 +3437,7 @@ pub(crate) fn passive_line_width_control_sized(
                 }
                 .into(),
             ),
-            border: iced::Border {
+            border: readshot_gpui::Border {
                 radius: 2.0.into(),
                 ..Default::default()
             },
@@ -3460,7 +3455,7 @@ pub(crate) fn passive_line_width_control_sized(
 pub(crate) fn line_width_track_style(theme: &Theme) -> container::Style {
     container::Style {
         background: Some(palette_for(theme).hover.into()),
-        border: iced::Border {
+        border: readshot_gpui::Border {
             radius: 7.0.into(),
             ..Default::default()
         },
@@ -3478,7 +3473,7 @@ pub(crate) fn disabled_text_input_style(theme: &Theme) -> container::Style {
     let p = palette_for(theme);
     container::Style {
         background: Some(p.hover.into()),
-        border: iced::Border {
+        border: readshot_gpui::Border {
             color: p.border,
             width: 1.0,
             radius: 5.0.into(),
@@ -3570,7 +3565,7 @@ pub(crate) fn swatch_eq(a: readshot_core::Rgba, b: readshot_core::Rgba) -> bool 
         && (a.a - b.a).abs() < 1e-3
 }
 
-pub(crate) fn editor_fit_scale(available: iced::Size, image_w: u32, image_h: u32) -> f32 {
+pub(crate) fn editor_fit_scale(available: readshot_gpui::Size, image_w: u32, image_h: u32) -> f32 {
     let iw = image_w as f32;
     let ih = image_h as f32;
     if iw <= 0.0 || ih <= 0.0 {
@@ -3579,18 +3574,6 @@ pub(crate) fn editor_fit_scale(available: iced::Size, image_w: u32, image_h: u32
     (available.width / iw)
         .min(available.height / ih)
         .max(f32::EPSILON)
-}
-
-pub(crate) fn editor_image_filter(
-    scale: f32,
-    display_scale: f32,
-) -> iced::widget::image::FilterMethod {
-    let physical_scale = scale * display_scale.max(f32::EPSILON);
-    if (physical_scale - 1.0).abs() < 0.001 {
-        iced::widget::image::FilterMethod::Nearest
-    } else {
-        iced::widget::image::FilterMethod::Linear
-    }
 }
 
 /// Whether to draw the selection outline / handles. Deliberately
@@ -3624,18 +3607,18 @@ const INLINE_TEXT_EDITOR_MARGIN: f32 = 8.0;
 /// - Everything else uses `text_editor`'s default binding, so plain
 ///   `Enter` breaks the line and motion/edit keys behave normally.
 pub(crate) fn editor_text_key_binding(
-    key_press: iced::widget::text_editor::KeyPress,
-) -> Option<iced::widget::text_editor::Binding<Message>> {
-    use iced::keyboard::key::Named;
-    use iced::keyboard::Key;
-    use iced::widget::text_editor::Binding;
+    key_press: readshot_gpui::widget::text_editor::KeyPress,
+) -> Option<readshot_gpui::widget::text_editor::Binding<Message>> {
+    use readshot_gpui::keyboard::key::Named;
+    use readshot_gpui::keyboard::Key;
+    use readshot_gpui::widget::text_editor::Binding;
 
     if matches!(key_press.key, Key::Named(Named::Enter)) && key_press.modifiers.command() {
         return Some(Binding::Custom(Message::Editor(EditorMsg::TextCommit)));
     }
     // Let Escape through uncaptured: the canvas captures it and the
     // keyboard subscription turns it into the one EditorTextCancel for this
-    // press. (iced calls this binding even while the editor is unfocused,
+    // press. (readshot-gpui calls this binding even while the editor is unfocused,
     // so emitting EditorTextCancel here as well made one press cancel
     // twice — e.g. close the popover *and* drop the draft.)
     if matches!(key_press.key, Key::Named(Named::Escape)) {
@@ -3671,8 +3654,8 @@ pub(crate) fn inline_text_editor_geometry(
 }
 
 pub(crate) fn overlay_view(state: &App, id: window::Id) -> Element<'_, Message> {
-    use iced::widget::canvas::Canvas;
-    use iced::widget::stack;
+    use readshot_gpui::widget::canvas::Canvas;
+    use readshot_gpui::widget::stack;
 
     // Each overlay window's canvas needs to know which display it
     // covers so the resulting `OverlaySelected` message routes the
@@ -3698,7 +3681,7 @@ pub(crate) fn overlay_view(state: &App, id: window::Id) -> Element<'_, Message> 
         return container(picker)
             .width(Length::Fill)
             .height(Length::Fill)
-            .style(|_theme| iced::widget::container::Style {
+            .style(|_theme| readshot_gpui::widget::container::Style {
                 background: Some(Color::TRANSPARENT.into()),
                 ..Default::default()
             })
@@ -3718,10 +3701,10 @@ pub(crate) fn overlay_view(state: &App, id: window::Id) -> Element<'_, Message> 
     let canvas_layer = container(canvas)
         .width(Length::Fill)
         .height(Length::Fill)
-        .style(|_theme| iced::widget::container::Style {
+        .style(|_theme| readshot_gpui::widget::container::Style {
             // Fully transparent container so the canvas's veil + selection
-            // is the only thing visible. Without this the iced default
-            // background paints over the wgpu transparent layer.
+            // is the only thing visible. Without this the theme's default
+            // background paints over the transparent window.
             background: Some(Color::TRANSPARENT.into()),
             ..Default::default()
         });
@@ -3737,7 +3720,7 @@ pub(crate) fn overlay_view(state: &App, id: window::Id) -> Element<'_, Message> 
     // Keep the overlay root as a stack even before the toolbar appears.
     // The canvas owns the in-progress selection state; changing the
     // root from `canvas` to `stack(canvas, toolbar)` on mouse-up makes
-    // iced rebuild that state and the just-drawn region disappears.
+    // readshot-gpui rebuild that state and the just-drawn region disappears.
     if let Some(toolbar) = toolbar_layer {
         stack![canvas_layer, toolbar].into()
     } else {
@@ -3797,12 +3780,12 @@ pub(crate) fn overlay_toolbar_layer<'a>(
 ) -> Element<'a, Message> {
     use crate::app::CaptureIntent;
 
-    use iced::widget::tooltip;
+    use readshot_gpui::widget::tooltip;
     let sel_y = rect.y();
     let bar_rect = crate::overlay::toolbar_rect(
         bounds_w,
         bounds_h,
-        iced::Rectangle {
+        readshot_gpui::Rectangle {
             x: rect.x(),
             y: sel_y,
             width: rect.width(),
@@ -3930,7 +3913,7 @@ pub(crate) fn overlay_toolbar_layer<'a>(
     container(bar)
         .width(Length::Fill)
         .height(Length::Fill)
-        .padding(iced::Padding {
+        .padding(readshot_gpui::Padding {
             top: toolbar_y,
             right: right_pad,
             bottom: 0.0,
@@ -3945,7 +3928,7 @@ pub(crate) fn overlay_toolbar_layer<'a>(
 /// selected pane's grouped rows. Every control, message, and keyboard
 /// path from the old single-page layout is kept; only placement moved.
 pub(crate) fn settings_view(state: &App) -> Element<'_, Message> {
-    use iced::widget::tooltip::Position;
+    use readshot_gpui::widget::tooltip::Position;
 
     let p = palette(state.theme_mode);
 
@@ -3954,7 +3937,7 @@ pub(crate) fn settings_view(state: &App) -> Element<'_, Message> {
     let mut nav = column![].spacing(1).padding([4, 8]);
     for (pane, key) in SettingsPane::ALL.into_iter().zip(PANE_KEYS) {
         let selected = pane == state.settings_pane;
-        let label_style: fn(&Theme) -> iced::widget::text::Style =
+        let label_style: fn(&Theme) -> readshot_gpui::widget::text::Style =
             if selected { text_t1 } else { text_t2 };
         let mut item = row![
             crate::icons::icon(
@@ -3967,7 +3950,7 @@ pub(crate) fn settings_view(state: &App) -> Element<'_, Message> {
                 .font(if selected {
                     medium()
                 } else {
-                    iced::Font::DEFAULT
+                    readshot_gpui::Font::DEFAULT
                 })
                 .style(label_style),
             Space::new().width(Length::Fill),
@@ -4070,7 +4053,7 @@ pub(crate) fn settings_view(state: &App) -> Element<'_, Message> {
             text(feedback.to_string())
                 .size(TYPE_CAPTION)
                 .style(text_t2)
-                .wrapping(iced::widget::text::Wrapping::None),
+                .wrapping(readshot_gpui::widget::text::Wrapping::None),
         );
     }
     let title_content = container(title_line)
@@ -4081,16 +4064,16 @@ pub(crate) fn settings_view(state: &App) -> Element<'_, Message> {
     // The pane's heading, not the window's name: kept on every platform.
     let title_row = title_drag_row(title_content, state.settings_window_id);
     let pane_body = scrollable(
-        container(iced::widget::Column::with_children(body).spacing(SP2))
+        container(readshot_gpui::widget::Column::with_children(body).spacing(SP2))
             .width(Length::Fill)
-            .padding(iced::Padding {
+            .padding(readshot_gpui::Padding {
                 top: 2.0,
                 right: 22.0,
                 bottom: 22.0,
                 left: 22.0,
             }),
     )
-    .direction(iced::widget::scrollable::Direction::Vertical(
+    .direction(readshot_gpui::widget::scrollable::Direction::Vertical(
         slim_scrollbar(),
     ))
     .height(Length::Fill);
@@ -4116,10 +4099,10 @@ pub(crate) fn settings_sidebar_shown(state: &App) -> bool {
     !state.uninstalled
 }
 
-fn medium() -> iced::Font {
-    iced::Font {
-        weight: iced::font::Weight::Medium,
-        ..iced::Font::DEFAULT
+fn medium() -> readshot_gpui::Font {
+    readshot_gpui::Font {
+        weight: readshot_gpui::font::Weight::Medium,
+        ..readshot_gpui::Font::DEFAULT
     }
 }
 
@@ -4137,9 +4120,9 @@ fn settings_nav_style(theme: &Theme, status: button::Status, selected: bool) -> 
     button::Style {
         background: Some(bg.into()),
         text_color: if selected { p.t1 } else { p.t2 },
-        border: iced::Border {
+        border: readshot_gpui::Border {
             radius: R_BUTTON.into(),
-            ..iced::Border::default()
+            ..readshot_gpui::Border::default()
         },
         ..button::Style::default()
     }
@@ -4148,10 +4131,10 @@ fn settings_nav_style(theme: &Theme, status: button::Status, selected: bool) -> 
 /// Small caption above a group ("Shortcut", "Danger zone").
 fn settings_group_heading<'a>(
     label: &'a str,
-    style: fn(&Theme) -> iced::widget::text::Style,
+    style: fn(&Theme) -> readshot_gpui::widget::text::Style,
 ) -> Element<'a, Message> {
     container(text(label).size(TYPE_CAPTION).font(semibold()).style(style))
-        .padding(iced::Padding {
+        .padding(readshot_gpui::Padding {
             top: 10.0,
             right: 0.0,
             bottom: 0.0,
@@ -4196,7 +4179,7 @@ fn group_row_error<'a>(
         text(error)
             .size(TYPE_CAPTION)
             .style(text_danger)
-            .wrapping(iced::widget::text::Wrapping::Word)
+            .wrapping(readshot_gpui::widget::text::Wrapping::Word)
     ]
     .spacing(6)
     .align_y(Alignment::Start);
@@ -4224,7 +4207,7 @@ fn settings_block_with<'a>(
         let line = text(help)
             .size(TYPE_CAPTION)
             .style(if help_is_error { text_danger } else { text_t3 })
-            .wrapping(iced::widget::text::Wrapping::Word);
+            .wrapping(readshot_gpui::widget::text::Wrapping::Word);
         let help_line: Element<'a, Message> = if let Some(c) = error_icon {
             row![
                 crate::icons::icon(crate::icons::AppIcon::Alert, c, 14.0),
@@ -4275,7 +4258,7 @@ fn settings_permissions_pane(state: &App) -> Vec<Element<'_, Message>> {
             text(permission_hint)
                 .size(TYPE_CAPTION)
                 .style(text_t3)
-                .wrapping(iced::widget::text::Wrapping::Word),
+                .wrapping(readshot_gpui::widget::text::Wrapping::Word),
         ]
         .spacing(6)
         .width(Length::Fill);
@@ -4445,9 +4428,9 @@ pub(crate) fn capture_hotkey_hint(state: &App) -> String {
 }
 
 fn settings_capture_pane(state: &App) -> Vec<Element<'_, Message>> {
-    use iced::widget::pick_list;
-    use iced::widget::tooltip::Position;
     use readshot_core::HistoryRetention;
+    use readshot_gpui::widget::pick_list;
+    use readshot_gpui::widget::tooltip::Position;
 
     // `pick_list` borrows its options for the duration of the
     // returned `Element`, so a `'static` slice keeps the lifetime
@@ -4641,7 +4624,7 @@ pub(crate) const RETENTION_HELP: &str = "Off saves no new captures and keeps the
      Last 50 captures and Last 30 days permanently delete older captures at the next capture.";
 
 fn settings_files_pane(state: &App) -> Vec<Element<'_, Message>> {
-    use iced::widget::text_input;
+    use readshot_gpui::widget::text_input;
 
     let save_folder_value = if state.preferences.save_folder.as_os_str().is_empty() {
         "Platform default".to_string()
@@ -4694,7 +4677,9 @@ fn settings_files_pane(state: &App) -> Vec<Element<'_, Message>> {
     );
     let filename_input = focus_ring(
         text_input("Screenshot {YYYY-MM-DD at HH.mm.ss}", &filename_template)
-            .id(iced::widget::Id::new(settings_ops::SETTINGS_FILENAME_ID))
+            .id(readshot_gpui::widget::Id::new(
+                settings_ops::SETTINGS_FILENAME_ID,
+            ))
             .on_input(|s| {
                 Message::Settings(SettingsMsg::Edit(SettingsMessage::SetFilenameTemplate(s)))
             })
@@ -4757,9 +4742,9 @@ fn settings_ocr_pane(state: &App) -> Vec<Element<'_, Message>> {
 }
 
 fn settings_export_pane(state: &App) -> Vec<Element<'_, Message>> {
-    use iced::widget::pick_list;
-    use iced::widget::tooltip::Position;
     use readshot_core::ExportFormat;
+    use readshot_gpui::widget::pick_list;
+    use readshot_gpui::widget::tooltip::Position;
 
     const FORMAT_OPTIONS: [ExportFormat; 3] =
         [ExportFormat::Png, ExportFormat::Jpeg, ExportFormat::Webp];
@@ -4790,8 +4775,8 @@ fn settings_export_pane(state: &App) -> Vec<Element<'_, Message>> {
 }
 
 fn settings_diagnostics_pane(state: &App) -> Vec<Element<'_, Message>> {
-    use iced::widget::toggler;
-    use iced::widget::tooltip::Position;
+    use readshot_gpui::widget::toggler;
+    use readshot_gpui::widget::tooltip::Position;
 
     // No update-channel picker: the appcast publishes no channel-tagged
     // items and the Sparkle bridge sets no `allowedChannels`, so a
@@ -4818,8 +4803,8 @@ fn settings_diagnostics_pane(state: &App) -> Vec<Element<'_, Message>> {
 }
 
 fn settings_app_pane(state: &App) -> Vec<Element<'_, Message>> {
-    use iced::widget::toggler;
-    use iced::widget::tooltip::Position;
+    use readshot_gpui::widget::toggler;
+    use readshot_gpui::widget::tooltip::Position;
 
     use crate::app::SettingsFocus as F;
     let startup_toggle = focus_ring(
@@ -4894,7 +4879,7 @@ fn settings_app_pane(state: &App) -> Vec<Element<'_, Message>> {
         if let Some(uninstall_purge) = state.settings_mode.uninstall_purge() {
             let purge_checkbox = focus_ring(
                 container(
-                    iced::widget::checkbox(uninstall_purge)
+                    readshot_gpui::widget::checkbox(uninstall_purge)
                         .label("Also delete history and preferences")
                         .size(16)
                         .text_size(TYPE_BODY)
@@ -5040,7 +5025,7 @@ pub(crate) fn ocr_language_control(
         let display = ocr_language_display_name(&lang);
         items.push(focus_ring(
             container(
-                iced::widget::checkbox(checked)
+                readshot_gpui::widget::checkbox(checked)
                     .label(display)
                     .size(16)
                     .text_size(TYPE_BODY)
@@ -5060,7 +5045,9 @@ pub(crate) fn ocr_language_control(
             focused == Some(i),
         ));
     }
-    iced::widget::Column::with_children(items).spacing(6).into()
+    readshot_gpui::widget::Column::with_children(items)
+        .spacing(6)
+        .into()
 }
 
 /// Human-readable display name for a BCP-47 language code that Apple
@@ -5117,9 +5104,9 @@ pub(crate) fn setting_value_box(value: String, active: bool) -> Element<'static,
     .style(move |theme: &Theme| {
         // Active (recording a hotkey) is a focus state: accent ring.
         let p = palette_for(theme);
-        iced::widget::container::Style {
+        readshot_gpui::widget::container::Style {
             background: Some(if active { p.acc_tint } else { p.raised }.into()),
-            border: iced::Border {
+            border: readshot_gpui::Border {
                 color: if active { p.acc } else { p.border },
                 width: if active { 2.0 } else { 1.0 },
                 radius: R_BUTTON.into(),
@@ -5149,8 +5136,8 @@ pub(crate) fn permission_settings_summary(
     }
 }
 
-pub(crate) fn slim_scrollbar() -> iced::widget::scrollable::Scrollbar {
-    iced::widget::scrollable::Scrollbar::new()
+pub(crate) fn slim_scrollbar() -> readshot_gpui::widget::scrollable::Scrollbar {
+    readshot_gpui::widget::scrollable::Scrollbar::new()
         .width(7.0)
         .scroller_width(4.0)
         .margin(2.0)
@@ -5158,7 +5145,7 @@ pub(crate) fn slim_scrollbar() -> iced::widget::scrollable::Scrollbar {
 
 pub(crate) fn welcome_view(state: &App) -> Element<'_, Message> {
     use crate::icons::AppIcon;
-    use iced::widget::tooltip::Position;
+    use readshot_gpui::widget::tooltip::Position;
     let p = palette(state.theme_mode);
 
     let mut col = column![]
@@ -5252,7 +5239,7 @@ pub(crate) fn welcome_view(state: &App) -> Element<'_, Message> {
                 ),
                 "Restart Readshot",
                 Some(WELCOME_RESTART_KEY),
-                iced::widget::tooltip::Position::Top,
+                readshot_gpui::widget::tooltip::Position::Top,
             ));
             actions = actions.push(welcome_reset_footer());
         }
@@ -5307,7 +5294,7 @@ pub(crate) fn welcome_view(state: &App) -> Element<'_, Message> {
     container(body)
         .width(Length::Fill)
         .height(Length::Fill)
-        .padding(iced::Padding {
+        .padding(readshot_gpui::Padding {
             top: 56.0,
             right: 40.0,
             bottom: 32.0,
@@ -5327,11 +5314,12 @@ enum WelcomeTile {
 
 /// The Readshot brand tile as an image handle, built once so the image
 /// is uploaded once rather than on every redraw.
-fn brand_tile_handle() -> iced::widget::image::Handle {
-    static HANDLE: std::sync::OnceLock<iced::widget::image::Handle> = std::sync::OnceLock::new();
+fn brand_tile_handle() -> readshot_gpui::widget::image::Handle {
+    static HANDLE: std::sync::OnceLock<readshot_gpui::widget::image::Handle> =
+        std::sync::OnceLock::new();
     HANDLE
         .get_or_init(|| {
-            iced::widget::image::Handle::from_bytes(super::window_settings::BRAND_TILE_PNG)
+            readshot_gpui::widget::image::Handle::from_bytes(super::window_settings::BRAND_TILE_PNG)
         })
         .clone()
 }
@@ -5343,7 +5331,7 @@ fn welcome_brand(p: &'static Palette, tile: WelcomeTile) -> Element<'static, Mes
     let tile_el: Element<'static, Message> = match tile {
         // The real app icon (teal tile, brackets, lens), rendered from
         // packaging/macos/icon.svg at 128 px so it is sharp at 2x.
-        WelcomeTile::App => iced::widget::image(brand_tile_handle())
+        WelcomeTile::App => readshot_gpui::widget::image(brand_tile_handle())
             .width(Length::Fixed(TILE))
             .height(Length::Fixed(TILE))
             .into(),
@@ -5356,7 +5344,7 @@ fn welcome_brand(p: &'static Palette, tile: WelcomeTile) -> Element<'static, Mes
                 .center_y(Length::Fixed(TILE))
                 .style(move |_| container::Style {
                     background: Some(fill.into()),
-                    border: iced::Border {
+                    border: readshot_gpui::Border {
                         radius: (TILE / 2.0).into(),
                         ..Default::default()
                     },
@@ -5396,7 +5384,7 @@ fn welcome_status_group<'a>(
                 text(help)
                     .size(TYPE_CAPTION)
                     .style(text_t2)
-                    .wrapping(iced::widget::text::Wrapping::Word),
+                    .wrapping(readshot_gpui::widget::text::Wrapping::Word),
             ]
             .spacing(2)
             .width(Length::Fill),
@@ -5424,7 +5412,7 @@ fn welcome_reset_footer<'a>() -> Element<'a, Message> {
         let question = text("Already on in System Settings but still blocked?")
             .size(TYPE_CAPTION)
             .style(text_t3)
-            .align_x(iced::alignment::Horizontal::Center);
+            .align_x(readshot_gpui::alignment::Horizontal::Center);
         let reset = tooltip_with_key(
             button(text("Reset Permission").size(TYPE_CAPTION))
                 .padding([2, 6])
@@ -5432,7 +5420,7 @@ fn welcome_reset_footer<'a>() -> Element<'a, Message> {
                 .on_press(Message::App(AppMsg::ResetPermissionRequested)),
             "Reset Permission",
             Some(WELCOME_RESET_PERMISSION_KEY),
-            iced::widget::tooltip::Position::Top,
+            readshot_gpui::widget::tooltip::Position::Top,
         );
         let footer: Element<'a, Message> = if welcome_footer_stacks(size.width) {
             column![question, reset]
@@ -5572,7 +5560,7 @@ impl StageFrame {
             image.0,
             image.1,
             beautify,
-            iced::Size::new(available.0, available.1),
+            readshot_gpui::Size::new(available.0, available.1),
             explicit_zoom,
         );
         Self {
@@ -5654,9 +5642,9 @@ pub(crate) fn zoom_keeping_center(
 /// the last scroll event said.
 pub(crate) fn pin_stage_offset(ed: &EditorSession) -> Task<Message> {
     let (x, y) = ed.stage_offset.get();
-    iced::widget::operation::scroll_to(
-        iced::widget::Id::new(EDITOR_STAGE_ID),
-        iced::widget::operation::AbsoluteOffset {
+    readshot_gpui::widget::operation::scroll_to(
+        readshot_gpui::widget::Id::new(EDITOR_STAGE_ID),
+        readshot_gpui::widget::operation::AbsoluteOffset {
             x: Some(x),
             y: Some(y),
         },
@@ -5680,6 +5668,66 @@ pub(crate) fn stage_viewport_in_document(v: StageViewport) -> Option<readshot_co
     let w = v.available.0 / v.scale;
     let h = v.available.1 / v.scale;
     (w > 0.0 && h > 0.0).then(|| readshot_core::RectLike::new(x0, y0, w, h))
+}
+
+/// The part of a shown render that falls inside the present frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ShownPart {
+    /// Its pixels in the shown image.
+    pub region: readshot_gpui::Rectangle<u32>,
+    /// Where they go in the present frame (document px).
+    pub at: (f32, f32),
+    /// Their size (document px).
+    pub size: (f32, f32),
+}
+
+/// Where the shown render sits in the present frame (`offset`, `size`):
+/// `None` when it is exactly that frame (drawn as is); `Some(None)` when
+/// none of it is inside; else the visible part. A render of another
+/// document can't be placed: drawn as is (geometry changes land composed,
+/// so this doesn't happen).
+pub(crate) fn shown_part_of_frame(
+    ed: &crate::editor::EditorSession,
+    offset: (f32, f32),
+    size: (u32, u32),
+) -> Option<Option<ShownPart>> {
+    let shown = &ed.shown;
+    if !std::sync::Arc::ptr_eq(&shown.base, &ed.model.shared_base())
+        || (shown.offset == offset && shown.size == size)
+    {
+        return None;
+    }
+    // Document px → the shown image's px (a placeholder is scaled down).
+    let k = shown.scale;
+    let x0 = shown.offset.0.max(offset.0);
+    let y0 = shown.offset.1.max(offset.1);
+    let x1 = (shown.offset.0 + shown.size.0 as f32).min(offset.0 + size.0 as f32);
+    let y1 = (shown.offset.1 + shown.size.1 as f32).min(offset.1 + size.1 as f32);
+    if x1 - x0 < 1.0 || y1 - y0 < 1.0 {
+        return Some(None);
+    }
+    let (iw, ih) = (
+        ((shown.size.0 as f32) * k).round() as u32,
+        ((shown.size.1 as f32) * k).round() as u32,
+    );
+    let rx = ((x0 - shown.offset.0) * k).round().max(0.0) as u32;
+    let ry = ((y0 - shown.offset.1) * k).round().max(0.0) as u32;
+    let rw = (((x1 - x0) * k).round() as u32)
+        .min(iw.saturating_sub(rx))
+        .max(1);
+    let rh = (((y1 - y0) * k).round() as u32)
+        .min(ih.saturating_sub(ry))
+        .max(1);
+    Some(Some(ShownPart {
+        region: readshot_gpui::Rectangle {
+            x: rx,
+            y: ry,
+            width: rw,
+            height: rh,
+        },
+        at: (x0 - offset.0, y0 - offset.1),
+        size: (x1 - x0, y1 - y0),
+    }))
 }
 
 #[cfg(test)]
@@ -5996,64 +6044,4 @@ mod tests {
             ))
         ));
     }
-}
-
-/// The part of a shown render that falls inside the present frame.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct ShownPart {
-    /// Its pixels in the shown image.
-    pub region: iced::Rectangle<u32>,
-    /// Where they go in the present frame (document px).
-    pub at: (f32, f32),
-    /// Their size (document px).
-    pub size: (f32, f32),
-}
-
-/// Where the shown render sits in the present frame (`offset`, `size`):
-/// `None` when it is exactly that frame (drawn as is); `Some(None)` when
-/// none of it is inside; else the visible part. A render of another
-/// document can't be placed: drawn as is (geometry changes land composed,
-/// so this doesn't happen).
-pub(crate) fn shown_part_of_frame(
-    ed: &crate::editor::EditorSession,
-    offset: (f32, f32),
-    size: (u32, u32),
-) -> Option<Option<ShownPart>> {
-    let shown = &ed.shown;
-    if !std::sync::Arc::ptr_eq(&shown.base, &ed.model.shared_base())
-        || (shown.offset == offset && shown.size == size)
-    {
-        return None;
-    }
-    // Document px → the shown image's px (a placeholder is scaled down).
-    let k = shown.scale;
-    let x0 = shown.offset.0.max(offset.0);
-    let y0 = shown.offset.1.max(offset.1);
-    let x1 = (shown.offset.0 + shown.size.0 as f32).min(offset.0 + size.0 as f32);
-    let y1 = (shown.offset.1 + shown.size.1 as f32).min(offset.1 + size.1 as f32);
-    if x1 - x0 < 1.0 || y1 - y0 < 1.0 {
-        return Some(None);
-    }
-    let (iw, ih) = (
-        ((shown.size.0 as f32) * k).round() as u32,
-        ((shown.size.1 as f32) * k).round() as u32,
-    );
-    let rx = ((x0 - shown.offset.0) * k).round().max(0.0) as u32;
-    let ry = ((y0 - shown.offset.1) * k).round().max(0.0) as u32;
-    let rw = (((x1 - x0) * k).round() as u32)
-        .min(iw.saturating_sub(rx))
-        .max(1);
-    let rh = (((y1 - y0) * k).round() as u32)
-        .min(ih.saturating_sub(ry))
-        .max(1);
-    Some(Some(ShownPart {
-        region: iced::Rectangle {
-            x: rx,
-            y: ry,
-            width: rw,
-            height: rh,
-        },
-        at: (x0 - offset.0, y0 - offset.1),
-        size: (x1 - x0, y1 - y0),
-    }))
 }

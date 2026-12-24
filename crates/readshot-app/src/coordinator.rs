@@ -1,7 +1,7 @@
-//! Capture coordinator — service-layer orchestration that the iced
+//! Capture coordinator — service-layer orchestration that the GUI
 //! App's `update` fn drives.
 //!
-//! The coordinator is *not* the iced state machine itself (that's
+//! The coordinator is *not* the GUI state machine itself (that's
 //! `crate::app::App`); it's the bag of async methods the state
 //! machine calls when transitioning between user-visible states.
 //! Splitting service from view keeps every backend interaction
@@ -39,10 +39,10 @@ use crate::permissions::{PermissionStatus, PermissionsProvider};
 
 /// Bag of services the coordinator binds against. Owned by the App
 /// state and shared via `Arc` so the capture coordinator can spawn
-/// background tasks that outlive a single iced `update` call.
+/// background tasks that outlive a single readshot-gpui `update` call.
 ///
 /// `Clone` is `Arc`-cheap (every field is already an `Arc`) — it's
-/// derived so iced `Task`s can capture an owned coordinator without
+/// derived so readshot-gpui `Task`s can capture an owned coordinator without
 /// borrowing across `await` points.
 #[derive(Clone)]
 pub struct CaptureCoordinator {
@@ -52,7 +52,7 @@ pub struct CaptureCoordinator {
     history: Option<Arc<dyn HistoryStore>>,
     /// Ordered background writer for sidecar updates. The editor syncs
     /// history on every commit/undo/redo; `HistoryStore::update` fsyncs,
-    /// so doing it synchronously inside iced's `update` janks the UI
+    /// so doing it synchronously inside readshot-gpui's `update` janks the UI
     /// thread. A single worker thread consuming an mpsc channel keeps
     /// writes off the UI thread *and* in dispatch order (concurrent
     /// fire-and-forget tasks could land out of order and persist stale
@@ -119,7 +119,7 @@ struct RewriteJob {
 /// never the UI thread; a failed write is retried with backoff.
 struct HistoryRewrite {
     job: RewriteJob,
-    done: Option<iced::futures::channel::oneshot::Sender<HistoryRewriteResult>>,
+    done: Option<readshot_gpui::futures::channel::oneshot::Sender<HistoryRewriteResult>>,
     /// Failed attempts so far (drives the retry backoff).
     attempt: u32,
     /// Outstanding until it lands, goes stale, is refused or first fails;
@@ -954,7 +954,7 @@ impl CaptureCoordinator {
         record: CaptureRecord,
         base: Arc<RgbaImage>,
         bake: Vec<readshot_core::Annotation>,
-    ) -> iced::futures::channel::oneshot::Receiver<HistoryRewriteResult> {
+    ) -> readshot_gpui::futures::channel::oneshot::Receiver<HistoryRewriteResult> {
         self.rewrite_history_as(None, record, base, bake)
     }
 
@@ -972,8 +972,8 @@ impl CaptureCoordinator {
         mut record: CaptureRecord,
         base: Arc<RgbaImage>,
         bake: Vec<readshot_core::Annotation>,
-    ) -> iced::futures::channel::oneshot::Receiver<HistoryRewriteResult> {
-        let (tx, rx) = iced::futures::channel::oneshot::channel();
+    ) -> readshot_gpui::futures::channel::oneshot::Receiver<HistoryRewriteResult> {
+        let (tx, rx) = readshot_gpui::futures::channel::oneshot::channel();
         let Some(store) = &self.history else {
             return rx;
         };
@@ -1281,9 +1281,9 @@ impl CaptureCoordinator {
         &self,
         job: RewriteJob,
         pending: PendingWrite,
-        tx: iced::futures::channel::oneshot::Sender<HistoryRewriteResult>,
-        rx: iced::futures::channel::oneshot::Receiver<HistoryRewriteResult>,
-    ) -> iced::futures::channel::oneshot::Receiver<HistoryRewriteResult> {
+        tx: readshot_gpui::futures::channel::oneshot::Sender<HistoryRewriteResult>,
+        rx: readshot_gpui::futures::channel::oneshot::Receiver<HistoryRewriteResult>,
+    ) -> readshot_gpui::futures::channel::oneshot::Receiver<HistoryRewriteResult> {
         let Some(store) = &self.history else {
             return rx;
         };
@@ -1777,7 +1777,7 @@ mod tests {
         let rx = coord.rewrite_history_async(scrubbed, Arc::clone(&base), bake.clone());
         coord.flush_history_updates();
         assert_eq!(
-            iced::futures::executor::block_on(rx).unwrap(),
+            readshot_gpui::futures::executor::block_on(rx).unwrap(),
             Ok(()),
             "the write reports success"
         );
@@ -2132,7 +2132,10 @@ mod tests {
         assert!(stored.scrub_pending);
         assert!(png_on_disk(&fs_store, &record).is_none());
         // The first write fails and is reported…
-        assert!(matches!(iced::futures::executor::block_on(rx), Ok(Err(_))));
+        assert!(matches!(
+            readshot_gpui::futures::executor::block_on(rx),
+            Ok(Err(_))
+        ));
         // …and retried by the coordinator, no editor involved.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while sidecar(&fs_store, &record).scrub_pending {

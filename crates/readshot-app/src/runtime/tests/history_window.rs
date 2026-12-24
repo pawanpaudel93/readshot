@@ -2,14 +2,14 @@
 //! slice C: HI-03 … HI-26).
 //!
 //! Every History is a tempdir `FsHistoryStore`; `history_root` points at
-//! it. No returned Task is run (an `iced::window::open` or a Finder
+//! it. No returned Task is run (an `readshot_gpui::window::open` or a Finder
 //! reveal never happens): a Pin's PNG load is awaited by hand with the
 //! same `load_png_async` the task runs.
 
 use super::*;
-use iced::keyboard::key::Named;
-use iced::keyboard::Key;
 use readshot_core::HistoryRetention as R;
+use readshot_gpui::keyboard::key::Named;
+use readshot_gpui::keyboard::Key;
 
 fn saved_store() -> (tempfile::TempDir, Arc<FsHistoryStore>) {
     let dir = tempfile::TempDir::new().unwrap();
@@ -22,13 +22,13 @@ fn png(img: &image::RgbaImage) -> Vec<u8> {
 }
 
 /// A History window over `store`, listed.
-fn history_app(store: &Arc<FsHistoryStore>) -> (App, iced::window::Id) {
+fn history_app(store: &Arc<FsHistoryStore>) -> (App, readshot_gpui::window::Id) {
     let mut app = build_app_with_history(
         Arc::new(FakePermissions::granted()),
         store.clone() as Arc<dyn HistoryStore>,
     );
     app.history_root = Some(store.root().to_path_buf());
-    let id = iced::window::Id::unique();
+    let id = readshot_gpui::window::Id::unique();
     app.history_window_id = Some(id);
     let records = app.coordinator.history_list().map_err(|e| e.to_string());
     let _ = update(&mut app, Message::History(HistoryMsg::ListLoaded(records)));
@@ -38,25 +38,25 @@ fn history_app(store: &Arc<FsHistoryStore>) -> (App, iced::window::Id) {
 /// A key press in the History window, as its subscription maps it.
 fn history_key(
     app: &mut App,
-    id: iced::window::Id,
+    id: readshot_gpui::window::Id,
     key: Key,
-    modifiers: iced::keyboard::Modifiers,
+    modifiers: readshot_gpui::keyboard::Modifiers,
 ) {
     let msg = history_key_message(id, &key, modifiers, true).expect("a History key");
     let _ = update(app, msg);
 }
 
-fn clear_all_chord() -> (Key, iced::keyboard::Modifiers) {
+fn clear_all_chord() -> (Key, readshot_gpui::keyboard::Modifiers) {
     let mut m = command_modifiers();
-    m.insert(iced::keyboard::Modifiers::SHIFT);
+    m.insert(readshot_gpui::keyboard::Modifiers::SHIFT);
     (Key::Named(Named::Backspace), m)
 }
 
 /// `persist_history` (a capture's History save) to completion.
 async fn capture_into_history(app: &App, at: chrono::DateTime<chrono::Utc>) {
-    use iced::futures::StreamExt;
+    use readshot_gpui::futures::StreamExt;
     let record = readshot_core::CaptureRecord::new(at, 2, 2, "d");
-    let (tx, rx) = iced::futures::channel::mpsc::channel(4);
+    let (tx, rx) = readshot_gpui::futures::channel::mpsc::channel(4);
     persist_history(
         app.coordinator.clone(),
         solid(2, 2),
@@ -70,7 +70,7 @@ async fn capture_into_history(app: &App, at: chrono::DateTime<chrono::Utc>) {
     let _: Vec<Message> = rx.collect().await;
 }
 
-fn cycle_retention_to(app: &mut App, settings: iced::window::Id, want: R) {
+fn cycle_retention_to(app: &mut App, settings: readshot_gpui::window::Id, want: R) {
     for _ in 0..4 {
         if app.preferences.history_retention == want {
             return;
@@ -105,7 +105,7 @@ async fn retention_applies_at_the_next_saved_capture() {
         store.clone() as Arc<dyn HistoryStore>,
     );
     app.preferences.history_retention = R::Unlimited;
-    let settings = iced::window::Id::unique();
+    let settings = readshot_gpui::window::Id::unique();
     app.settings_window_id = Some(settings);
     let count = || store.list().unwrap().len();
 
@@ -244,7 +244,7 @@ async fn pin_from_history_shows_the_served_png() {
     let pin = app.pins.values().next().unwrap();
     assert!(matches!(
         &pin.handle,
-        iced::widget::image::Handle::Rgba {
+        readshot_gpui::widget::image::Handle::Rgba {
             width: 12,
             height: 8,
             ..
@@ -277,7 +277,7 @@ async fn pin_from_history_shows_the_served_png() {
 fn a_scrub_replaces_the_thumbnail_and_its_handle() {
     let (_dir, store, mut app) = scrub_app(true);
     app.history_root = Some(store.root().to_path_buf());
-    app.history_window_id = Some(iced::window::Id::unique());
+    app.history_window_id = Some(readshot_gpui::window::Id::unique());
     let record = store.list().unwrap().remove(0);
     let thumb_path = history_thumbnail_path(store.root(), &record).unwrap();
     let before = super::super::history_images::history_image_handle(&thumb_path);
@@ -346,7 +346,7 @@ fn closing_history_resets_the_browser() {
     // Either armed prompt (they exclude each other) is dropped.
     for armed in ["delete", "clear all"] {
         let (_dir, _store, mut app, newer, _older) = app_with_two_saved_records();
-        let id = iced::window::Id::unique();
+        let id = readshot_gpui::window::Id::unique();
         app.windows.register(id, WindowKind::History);
         app.history_window_id = Some(id);
         let _ = update(
@@ -411,15 +411,14 @@ async fn reopening_history_never_keeps_clear_all_armed() {
     );
 }
 
-/// A key press event as iced delivers it, `repeat` when the key is held.
-fn key_event(key: Key, modifiers: iced::keyboard::Modifiers, repeat: bool) -> iced::Event {
-    iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
-        modified_key: key.clone(),
+/// A key press event as readshot-gpui delivers it, `repeat` when the key is held.
+fn key_event(
+    key: Key,
+    modifiers: readshot_gpui::keyboard::Modifiers,
+    repeat: bool,
+) -> readshot_gpui::Event {
+    readshot_gpui::Event::Keyboard(readshot_gpui::keyboard::Event::KeyPressed {
         key,
-        physical_key: iced::keyboard::key::Physical::Unidentified(
-            iced::keyboard::key::NativeCode::Unidentified,
-        ),
-        location: iced::keyboard::Location::Standard,
         modifiers,
         text: None,
         repeat,
@@ -431,14 +430,14 @@ fn key_event(key: Key, modifiers: iced::keyboard::Modifiers, repeat: bool) -> ic
 /// reloading after each like the running app's.
 fn hold_history_key(
     app: &mut App,
-    id: iced::window::Id,
+    id: readshot_gpui::window::Id,
     key: Key,
-    modifiers: iced::keyboard::Modifiers,
+    modifiers: readshot_gpui::keyboard::Modifiers,
     repeats: usize,
 ) {
     for i in 0..=repeats {
         let event = key_event(key.clone(), modifiers, i > 0);
-        if let Some(msg) = history_event_message(event, iced::event::Status::Ignored, id) {
+        if let Some(msg) = history_event_message(event, readshot_gpui::event::Status::Ignored, id) {
             let _ = update(app, msg);
             // The list reload a delete queues, as its task would land.
             let records = app.coordinator.history_list().map_err(|e| e.to_string());
@@ -453,7 +452,7 @@ fn history_with(
     tempfile::TempDir,
     Arc<FsHistoryStore>,
     App,
-    iced::window::Id,
+    readshot_gpui::window::Id,
 ) {
     let (dir, store) = saved_store();
     for i in 0..n {
@@ -484,7 +483,7 @@ fn a_held_delete_key_deletes_at_most_one_capture() {
         &mut app,
         id,
         Key::Named(Named::Delete),
-        iced::keyboard::Modifiers::empty(),
+        readshot_gpui::keyboard::Modifiers::empty(),
         8,
     );
     assert!(store.list().unwrap().len() >= 2, "at most one is deleted");
@@ -501,10 +500,10 @@ fn a_repeated_arrow_still_moves_the_selection() {
     let first = app.history_selected_id;
     let event = key_event(
         Key::Named(Named::ArrowDown),
-        iced::keyboard::Modifiers::empty(),
+        readshot_gpui::keyboard::Modifiers::empty(),
         true,
     );
-    let msg = history_event_message(event, iced::event::Status::Ignored, id)
+    let msg = history_event_message(event, readshot_gpui::event::Status::Ignored, id)
         .expect("a repeated arrow passes");
     let _ = update(&mut app, msg);
     assert_ne!(
@@ -527,7 +526,7 @@ fn esc_clears_the_search_then_dismisses_the_toast() {
         &mut app,
         id,
         Key::Named(Named::Escape),
-        iced::keyboard::Modifiers::empty(),
+        readshot_gpui::keyboard::Modifiers::empty(),
     );
     assert!(app.history_search.is_empty());
     assert!(app.history_status.is_some(), "one step per esc");
@@ -535,7 +534,7 @@ fn esc_clears_the_search_then_dismisses_the_toast() {
         &mut app,
         id,
         Key::Named(Named::Escape),
-        iced::keyboard::Modifiers::empty(),
+        readshot_gpui::keyboard::Modifiers::empty(),
     );
     assert!(app.history_status.is_none());
 }

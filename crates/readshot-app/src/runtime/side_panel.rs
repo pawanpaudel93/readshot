@@ -8,9 +8,9 @@
 
 use super::*;
 
-use iced::widget::tooltip::Position;
-use iced::widget::{button, column, container, row, text, Space};
-use iced::{Alignment, Border, Color, Element, Length, Shadow, Theme, Vector};
+use readshot_gpui::widget::tooltip::Position;
+use readshot_gpui::widget::{button, column, container, row, text, Space};
+use readshot_gpui::{Alignment, Border, Color, Element, Length, Shadow, Theme, Vector};
 
 use crate::app::{App, Message};
 use crate::editor::{EditorSession, PanelTab};
@@ -82,14 +82,14 @@ fn panel_tab_style(theme: &Theme, status: button::Status, selected: bool) -> but
 
 /// The current tab is also set semibold, so it is not told apart by
 /// fill and text colour alone (WCAG 1.4.1).
-pub(crate) fn panel_tab_font(selected: bool) -> iced::Font {
-    iced::Font {
+pub(crate) fn panel_tab_font(selected: bool) -> readshot_gpui::Font {
+    readshot_gpui::Font {
         weight: if selected {
-            iced::font::Weight::Semibold
+            readshot_gpui::font::Weight::Semibold
         } else {
-            iced::font::Weight::Normal
+            readshot_gpui::font::Weight::Normal
         },
-        ..iced::Font::DEFAULT
+        ..readshot_gpui::Font::DEFAULT
     }
 }
 
@@ -243,7 +243,13 @@ mod tests {
 
     #[test]
     fn the_current_tab_is_also_marked_by_weight() {
-        assert_eq!(panel_tab_font(true).weight, iced::font::Weight::Semibold);
-        assert_eq!(panel_tab_font(false).weight, iced::font::Weight::Normal);
+        assert_eq!(
+            panel_tab_font(true).weight,
+            readshot_gpui::font::Weight::Semibold
+        );
+        assert_eq!(
+            panel_tab_font(false).weight,
+            readshot_gpui::font::Weight::Normal
+        );
     }
 }

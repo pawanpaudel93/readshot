@@ -5,13 +5,13 @@
 
 use super::*;
 
-use iced::widget::tooltip::Position;
-use iced::widget::{column, container, row, text, text_input, toggler, Space};
-use iced::{Alignment, Element, Length, Task, Theme};
 use readshot_core::beautify::{
     Background, BeautifyEdit, BuiltinPreset, CanvasSize, GRADIENTS, MAX_CORNER_RADIUS, MAX_PADDING,
     MAX_SAVED_PRESETS, MAX_SHADOW_LEVEL, SOLIDS,
 };
+use readshot_gpui::widget::tooltip::Position;
+use readshot_gpui::widget::{column, container, row, text, text_input, toggler, Space};
+use readshot_gpui::{Alignment, Element, Length, Task, Theme};
 
 use crate::app::{App, Message};
 use crate::editor::{EditorSession, EyedropperState, EyedropperTarget};
@@ -245,7 +245,7 @@ fn swatch<'a>(
     )
     .style(move |theme: &Theme| container::Style {
         background: background_color_or_gradient(bg).or(Some(palette_for(theme).hover.into())),
-        border: iced::Border {
+        border: readshot_gpui::Border {
             radius: 4.0.into(),
             width: 1.0,
             color: palette_for(theme).border_subtle,
@@ -295,7 +295,7 @@ fn slider_row<'a>(
     .align_y(Alignment::Center);
     if !busy {
         r = r.push(
-            iced::widget::slider(0.0..=max as f32, value as f32, move |v| {
+            readshot_gpui::widget::slider(0.0..=max as f32, value as f32, move |v| {
                 Message::Editor(EditorMsg::Beautify(BeautifyMsg::SliderPreview(make(
                     v.round() as u32,
                 ))))
@@ -393,7 +393,9 @@ pub(crate) fn beautify_tab<'a>(
     let custom = row![
         focus_ring(
             text_input("#RRGGBB", &ed.beautify_hex_shown())
-                .id(iced::widget::Id::new(super::key_focus::BEAUTIFY_HEX_ID))
+                .id(readshot_gpui::widget::Id::new(
+                    super::key_focus::BEAUTIFY_HEX_ID
+                ))
                 .on_input(|a| Message::Editor(EditorMsg::Beautify(BeautifyMsg::HexChanged(a))))
                 .on_submit(Message::Editor(EditorMsg::Beautify(
                     BeautifyMsg::HexSubmitted
@@ -512,7 +514,9 @@ pub(crate) fn beautify_tab<'a>(
     let body = column![body, balance, row![Space::new().width(Length::Fill), save],]
         .spacing(SP3)
         .padding(SP3);
-    iced::widget::scrollable(body).height(Length::Fill).into()
+    readshot_gpui::widget::scrollable(body)
+        .height(Length::Fill)
+        .into()
 }
 
 #[cfg(test)]

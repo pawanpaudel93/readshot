@@ -4,7 +4,7 @@
 #[cfg(target_os = "macos")]
 use std::path::Path;
 
-use iced::Task;
+use readshot_gpui::Task;
 
 use crate::app::Message;
 use crate::editor::StatusTone;
@@ -183,7 +183,7 @@ pub(crate) fn quit_readshot(coord: &crate::coordinator::CaptureCoordinator) -> T
     #[cfg(target_os = "macos")]
     {
         // Menu-bar apps can otherwise linger as an LSUIElement process
-        // after iced has closed its windows/tray. A stale process makes
+        // after readshot-gpui has closed its windows/tray. A stale process makes
         // the next Finder/open launch deliver a reopen AppleEvent to a
         // non-visible instance instead of starting cleanly.
         tracing::info!(target: readshot_core::log::cat::APP, "quit requested; terminating process");
@@ -192,7 +192,7 @@ pub(crate) fn quit_readshot(coord: &crate::coordinator::CaptureCoordinator) -> T
     }
     #[cfg(not(target_os = "macos"))]
     {
-        iced::exit()
+        readshot_gpui::exit()
     }
 }
 

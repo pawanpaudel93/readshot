@@ -7,9 +7,9 @@
 //! event the app handles, from capture triggers (tray, hotkeys, URL
 //! scheme, CLI) to editor, History and Settings interactions.
 //!
-//! The iced daemon itself is started in `main.rs` with
+//! The GUI daemon itself is started in `main.rs` with
 //! `crate::runtime::{start, update, view}`; `runtime` turns messages
-//! into state changes and `iced::Task`s. [`App::update_sync`] is the
+//! into state changes and `readshot_gpui::Task`s. [`App::update_sync`] is the
 //! synchronous part of that state machine (permissions, settings,
 //! History paging) and is unit-tested here without a display.
 
@@ -17,8 +17,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use iced::window;
 use readshot_core::Preferences;
+use readshot_gpui::window;
 use readshot_ui::{CanvasMessage, SettingsMessage, ToolbarMessage};
 
 use crate::coordinator::CaptureCoordinator;
@@ -31,7 +31,7 @@ use crate::welcome::WelcomeState;
 /// grows the visible window in these increments.
 pub const HISTORY_PAGE_SIZE: usize = 50;
 
-/// Distinct purposes a top-level iced window can serve. The runtime
+/// Distinct purposes a top-level readshot-gpui window can serve. The runtime
 /// uses this to dispatch `view` and `title` per `window::Id`.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum WindowKind {
@@ -64,7 +64,7 @@ pub enum WindowKind {
     /// active display while a scrolling-capture session is running.
     /// Renders only the captured-rect border so the user can see
     /// exactly which area is being captured as they scroll the page
-    /// underneath. iced 0.14's `enable_mouse_passthrough` keeps it
+    /// underneath. `window::enable_mouse_passthrough` keeps it
     /// from blocking scroll wheel events.
     ScrollRegion,
 }
@@ -150,7 +150,7 @@ impl Windows {
     }
 }
 
-/// A Settings control the keyboard focus ring is on (WCAG 2.1.1: iced
+/// A Settings control the keyboard focus ring is on (WCAG 2.1.1: readshot-gpui
 /// 0.14 buttons, togglers, checkboxes and pick-lists can't take focus).
 /// Tab / ⇧Tab walk the current pane's controls, Space / ↵ press, ← / →
 /// change a picker; see `settings_focus_items`.
@@ -302,7 +302,7 @@ pub enum EditorMsg {
     StatusTick,
     /// First view callback for the editor window — used to record
     /// the `window::Id` so Discard can close the right one.
-    WindowReady(iced::window::Id),
+    WindowReady(readshot_gpui::window::Id),
     /// User clicked Save in the editor.
     SaveRequested,
     /// Save task completed for the editor `session` it started in.
@@ -378,7 +378,7 @@ pub enum EditorMsg {
     /// An edit action from the inline multi-line text editor widget.
     /// The handler applies it to the backing `text_editor::Content` and
     /// mirrors the result into `PendingText::content`.
-    TextAction(iced::widget::text_editor::Action),
+    TextAction(readshot_gpui::widget::text_editor::Action),
     /// User pressed Enter / clicked Commit on the text input. Builds
     /// an `Annotation::Text` from the pending state and commits it.
     TextCommit,
@@ -408,7 +408,7 @@ pub enum EditorMsg {
     },
     /// The answer to an Undo, Redo or Up/Down nudge key's check of the
     /// Beautify hex field: with the field focused the key is the field's
-    /// (iced's text_input has no undo and ignores Up/Down, so they reach
+    /// (readshot-gpui's text_input has no undo and ignores Up/Down, so they reach
     /// the editor) and does nothing; otherwise `message` runs.
     FieldKeyResolved {
         /// The editor that asked; an answer for another is dropped.
@@ -422,9 +422,9 @@ pub enum EditorMsg {
     /// Keyboard event observed while an editor exists. Runtime filters
     /// it to the live editor window before acting.
     KeyPressed {
-        window: iced::window::Id,
-        key: iced::keyboard::Key,
-        modifiers: iced::keyboard::Modifiers,
+        window: readshot_gpui::window::Id,
+        key: readshot_gpui::keyboard::Key,
+        modifiers: readshot_gpui::keyboard::Modifiers,
         status_ignored: bool,
     },
     /// Preview selected-annotation width while the toolbar slider is dragged.
@@ -463,27 +463,30 @@ pub enum PinMsg {
     },
     /// First view of a freshly-opened pin window — used to record
     /// its `window::Id` against its image state in `App::pins`.
-    WindowReady(iced::window::Id, iced::widget::image::Handle),
+    WindowReady(
+        readshot_gpui::window::Id,
+        readshot_gpui::widget::image::Handle,
+    ),
     /// User pressed the close `×` on a pin window. Closes the
     /// window and removes its entry from `App::pins`.
-    ClosePressed(iced::window::Id),
+    ClosePressed(readshot_gpui::window::Id),
     /// User mouse-pressed inside the body of a pin window — kicks
     /// off a native window-drag so the pin can be repositioned.
-    DragRequested(iced::window::Id),
+    DragRequested(readshot_gpui::window::Id),
     /// User adjusted a pin's image opacity.
-    OpacityChanged(iced::window::Id, f32),
+    OpacityChanged(readshot_gpui::window::Id, f32),
     /// User toggled whether a pin should stay put when clicked.
-    LockToggled(iced::window::Id),
+    LockToggled(readshot_gpui::window::Id),
     /// Pointer entered (`true`) or left (`false`) a pin window.
-    Hovered(iced::window::Id, bool),
+    Hovered(readshot_gpui::window::Id, bool),
     /// Keyboard event observed while at least one pin window is open.
-    /// iced 0.14 buttons can't take focus, so the runtime taps keys
+    /// readshot-gpui buttons can't take focus, so the runtime taps keys
     /// globally and validates `window` against `App::pins` before
     /// acting (close / lock / opacity / nudge). WCAG 2.1.1.
     KeyPressed {
-        window: iced::window::Id,
-        key: iced::keyboard::Key,
-        modifiers: iced::keyboard::Modifiers,
+        window: readshot_gpui::window::Id,
+        key: readshot_gpui::keyboard::Key,
+        modifiers: readshot_gpui::keyboard::Modifiers,
     },
 }
 
@@ -637,7 +640,7 @@ pub enum HistoryMsg {
     OpenRequested,
     /// First view of the freshly-opened history window — runtime
     /// records the `window::Id` so close + focus paths work.
-    WindowReady(iced::window::Id),
+    WindowReady(readshot_gpui::window::Id),
     /// Async list of persisted captures finished — populates the
     /// history browser. `Err` toasts an error and leaves the list
     /// empty.
@@ -659,13 +662,13 @@ pub enum HistoryMsg {
     /// Delete the selected history capture.
     DeleteSelected,
     /// Keyboard shortcut from a history window. The runtime validates
-    /// the window id before applying the action, because iced event
+    /// the window id before applying the action, because readshot-gpui event
     /// subscriptions are global to the daemon.
-    KeyboardShortcut(iced::window::Id, HistoryKeyboardAction),
+    KeyboardShortcut(readshot_gpui::window::Id, HistoryKeyboardAction),
     /// A copy / delete chord a widget (the search field) already
     /// captured. Applied only while the search query is empty, since an
     /// empty field has nothing to copy or delete.
-    CapturedShortcut(iced::window::Id, HistoryKeyboardAction),
+    CapturedShortcut(readshot_gpui::window::Id, HistoryKeyboardAction),
     /// Browser-level "Clear All" — first click arms the confirm
     /// prompt. The button label flips and a Cancel option appears;
     /// a second click sends `HistoryClearAllConfirmed`.
@@ -796,17 +799,17 @@ pub enum SettingsMsg {
     QuitAfterUninstall,
     /// First `view` call after the settings window is opened. Records
     /// the `window::Id` so close + focus paths work.
-    WindowReady(iced::window::Id),
+    WindowReady(readshot_gpui::window::Id),
     /// User picked a page in the Settings sidebar (click or ⌘1–⌘7).
     PaneSelected(SettingsPane),
-    /// Keyboard event observed while the settings window is open. iced
+    /// Keyboard event observed while the settings window is open. readshot-gpui
     /// 0.14 buttons / togglers / pick-lists can't take focus, so the
     /// runtime taps keys globally and validates `window` against
     /// `App::settings_window_id` before acting. WCAG 2.1.1.
     KeyPressed {
-        window: iced::window::Id,
-        key: iced::keyboard::Key,
-        modifiers: iced::keyboard::Modifiers,
+        window: readshot_gpui::window::Id,
+        key: readshot_gpui::keyboard::Key,
+        modifiers: readshot_gpui::keyboard::Modifiers,
         /// A text field (the filename template) took the key; its Esc
         /// only leaves the field.
         captured: bool,
@@ -861,7 +864,7 @@ pub enum ScrollMsg {
     Stitched(Result<image::RgbaImage, String>),
     /// First view of the scrolling-capture HUD window — records the
     /// `window::Id` so the runtime can close it when the session ends.
-    HudWindowReady(iced::window::Id),
+    HudWindowReady(readshot_gpui::window::Id),
     /// User pressed the HUD's drag handle. Hands off the OS window
     /// drag so they can reposition the HUD without it stealing focus
     /// from the page they're scrolling.
@@ -869,7 +872,7 @@ pub enum ScrollMsg {
     /// First view of the transparent click-through region-indicator
     /// window — runtime records the id and enables mouse passthrough
     /// so scroll events fall through to the page underneath.
-    RegionWindowReady(iced::window::Id),
+    RegionWindowReady(readshot_gpui::window::Id),
 }
 
 /// Window lifecycle (close, rescale, drag) and the editor window's
@@ -882,16 +885,16 @@ pub enum WindowMsg {
     /// OS reports a window was closed (X button, `window::close`, …).
     /// The handler forgets the id from `Windows` and runs any
     /// kind-specific cleanup (e.g. clearing history-browser state).
-    Closed(iced::window::Id),
+    Closed(readshot_gpui::window::Id),
     /// OS requested a window close (X button / ⌘W) but the window has
-    /// `exit_on_close_request: false`, so iced has NOT closed it yet.
+    /// `exit_on_close_request: false`, so readshot-gpui has NOT closed it yet.
     /// The handler decides whether to close: the editor routes through
     /// the same unsaved-work confirmation as the in-app Discard button;
     /// every other window closes immediately.
-    CloseRequested(iced::window::Id),
+    CloseRequested(readshot_gpui::window::Id),
     /// A window was resized: `(window, logical width)`. Only the editor
     /// window's width is kept. Handled at top level (no cache clear).
-    EditorWindowResized(iced::window::Id, f32),
+    EditorWindowResized(readshot_gpui::window::Id, f32),
     /// Redraw tick for the recognizing skeleton (not under Reduce Motion).
     /// Handled at top level (no cache clear).
     EditorPanelTick,
@@ -905,12 +908,12 @@ pub enum WindowMsg {
     EditorCommandChanged(bool),
     /// Mouse-down on a view's own title row (windows that use the
     /// transparent full-size title bar) — starts a native window drag.
-    DragRequested(iced::window::Id),
+    DragRequested(readshot_gpui::window::Id),
     /// The editor stage scrolled to this offset (content px).
     EditorStageScrolled(f32, f32),
     /// The OS reported a new scale factor for a tracked window.
-    Rescaled(iced::window::Id, f32),
-    /// Current Shift state while an editor is open. iced 0.14 doesn't
+    Rescaled(readshot_gpui::window::Id, f32),
+    /// Current Shift state while an editor is open. readshot-gpui doesn't
     /// route keyboard events into canvas widgets, so the runtime watches
     /// modifiers globally and forwards them to the editor canvas, which
     /// uses them to constrain shape drags (square / 45°).
@@ -919,10 +922,10 @@ pub enum WindowMsg {
     /// window while an editor is open. Slider drags have no press
     /// message of their own; this tells a held drag from a key or
     /// Ctrl+wheel preview. Carries the window the event came from.
-    EditorPointerButton(bool, Option<iced::window::Id>),
+    EditorPointerButton(bool, Option<readshot_gpui::window::Id>),
     /// A window lost focus: if the held press began there, its release
     /// may never reach the app.
-    EditorPointerWindowUnfocused(iced::window::Id),
+    EditorPointerWindowUnfocused(readshot_gpui::window::Id),
 }
 
 /// Welcome window messages. Handled by
@@ -932,7 +935,7 @@ pub enum WelcomeMsg {
     /// First native-window-ready callback after the welcome window is
     /// opened. Used by the runtime to focus the window after Launch
     /// Services reopens an LSUIElement app.
-    WindowReady(iced::window::Id),
+    WindowReady(readshot_gpui::window::Id),
     /// Dismiss button on the Welcome status toast (errors stay until
     /// dismissed or the next capture clears them).
     StatusDismissed,
@@ -941,9 +944,9 @@ pub enum WelcomeMsg {
     /// Enter to the primary action of whichever card is showing
     /// (Allow / Open Settings / Capture). WCAG 2.1.1.
     KeyPressed {
-        window: iced::window::Id,
-        key: iced::keyboard::Key,
-        modifiers: iced::keyboard::Modifiers,
+        window: readshot_gpui::window::Id,
+        key: readshot_gpui::keyboard::Key,
+        modifiers: readshot_gpui::keyboard::Modifiers,
     },
 }
 
@@ -968,7 +971,7 @@ pub enum TickMsg {
     UrlAction(crate::url_scheme::UrlAction),
     /// macOS/Windows appearance changed (or the initial query returned).
     /// `Mode::None` means "unknown" and falls back to dark.
-    SystemThemeChanged(iced::theme::Mode),
+    SystemThemeChanged(readshot_gpui::theme::Mode),
     /// 1s tick; `update()` re-reads the OS appearance on the app thread.
     ThemePoll,
 }
@@ -979,7 +982,7 @@ pub enum TickMsg {
 #[derive(Clone, Debug)]
 pub enum CaptureMsg {
     /// Shift modifier toggled while an overlay window is open. Drives
-    /// the "hold Shift = square selection" constraint; iced 0.14 does
+    /// the "hold Shift = square selection" constraint; readshot-gpui does
     /// not reliably route modifier changes to the canvas, so the runtime
     /// listens globally and forwards the state into the overlay.
     OverlayShiftChanged(bool),
@@ -989,7 +992,7 @@ pub enum CaptureMsg {
     RetakeLastRegionRequested,
     /// First view of the overlay window — used by the runtime to
     /// remember its `window::Id` mapping.
-    OverlayWindowReady(iced::window::Id),
+    OverlayWindowReady(readshot_gpui::window::Id),
     /// User confirmed an overlay selection. `display_id` identifies
     /// the monitor; `rect` is in display-local logical pixels;
     /// `intent` decides what happens to the captured image
@@ -1145,7 +1148,7 @@ pub struct App {
     /// stamp into `CaptureMsg::OverlaySelected`) and to convert the
     /// returned rect back into a `CaptureRequest` with the right
     /// scale.
-    pub overlay_displays: HashMap<iced::window::Id, OverlayDisplay>,
+    pub overlay_displays: HashMap<readshot_gpui::window::Id, OverlayDisplay>,
     /// True while display enumeration for a new overlay session is in
     /// flight. This closes the race where two hotkey/tray clicks can both
     /// enqueue `list_displays()` before any overlay window id exists.
@@ -1204,19 +1207,19 @@ pub struct App {
     /// Live pin windows mapped to their pre-rendered image state.
     /// Each pin window's `view` reads its state from this map. The
     /// map shrinks as pins close.
-    pub pins: HashMap<iced::window::Id, PinState>,
+    pub pins: HashMap<readshot_gpui::window::Id, PinState>,
     /// The pin window the pointer is currently over; drives the
     /// hover-only control bar.
-    pub hovered_pin: Option<iced::window::Id>,
+    pub hovered_pin: Option<readshot_gpui::window::Id>,
     /// Tracks whether Shift is currently held while the region-overlay
     /// is open. The overlay's canvas Program would read modifiers
-    /// itself if iced delivered keyboard events to canvas widgets, but
+    /// itself if readshot-gpui delivered keyboard events to canvas widgets, but
     /// it doesn't — so the runtime tracks Shift via a global keyboard
     /// subscription and threads it back into each `OverlayProgram` on
     /// view().
     pub overlay_shift_held: bool,
     /// Tracks whether Shift is held while an editor window is open. Same
-    /// rationale as `overlay_shift_held`: iced 0.14 doesn't reliably route
+    /// rationale as `overlay_shift_held`: readshot-gpui doesn't reliably route
     /// modifier changes into canvas widgets, so the runtime tracks Shift globally and
     /// threads it into the editor canvas to constrain shape drags.
     pub editor_shift_held: bool,
@@ -1231,7 +1234,7 @@ pub struct App {
     /// Root of the persistent capture history on disk. `None` when
     /// the system can't supply a project dir (rare; some test
     /// builds). Used by the history browser to resolve relative PNG
-    /// paths into iced `image::Handle`s.
+    /// paths into readshot-gpui `image::Handle`s.
     pub history_root: Option<std::path::PathBuf>,
     /// Currently-loaded history records, newest-first. Refreshed
     /// whenever the history window opens.
@@ -1239,7 +1242,7 @@ pub struct App {
     /// `window::Id` of the live history browser, if any. The browser
     /// is single-instance — opening it again focuses the existing
     /// window instead of spawning a duplicate.
-    pub history_window_id: Option<iced::window::Id>,
+    pub history_window_id: Option<readshot_gpui::window::Id>,
     /// The History browser's status (an outcome, a refusal, a failure),
     /// with the tone its writer chose. Surfaced as a toast inside the
     /// browser when set.
@@ -1275,7 +1278,7 @@ pub struct App {
     /// closes.
     pub history_prompt: HistoryPrompt,
     /// How many matching rows the browser renders at once. The list
-    /// is built eagerly (iced 0.14 has no virtual list), so an
+    /// is built eagerly (readshot-gpui has no virtual list), so an
     /// Unlimited-retention history would otherwise build thousands of
     /// image widgets on open. Capped to a page; "Show More" grows it,
     /// and a search change resets it. The search filter itself still
@@ -1297,7 +1300,7 @@ pub struct App {
     pub settings_uninstall_result: Option<crate::editor::Status>,
     /// `window::Id` of the live settings window, if any. Single
     /// instance — re-opening just refocuses the existing window.
-    pub settings_window_id: Option<iced::window::Id>,
+    pub settings_window_id: Option<readshot_gpui::window::Id>,
     /// Hotkey recording / armed destructive prompt in Settings. See
     /// [`SettingsMode`]. Reset to `Idle` when the window closes.
     pub settings_mode: SettingsMode,
@@ -1387,12 +1390,12 @@ pub struct ScrollSession {
     /// against to tell a long scroll back up from a jump down.
     pub last_refused: Option<std::sync::Arc<image::RgbaImage>>,
     /// `window::Id` of the HUD floating above the capture region.
-    pub hud_window_id: Option<iced::window::Id>,
+    pub hud_window_id: Option<readshot_gpui::window::Id>,
     /// `window::Id` of the transparent click-through overlay that
     /// draws the captured-rect border on screen, so the user can see
     /// what area is being captured while they scroll the underlying
     /// content.
-    pub region_window_id: Option<iced::window::Id>,
+    pub region_window_id: Option<readshot_gpui::window::Id>,
     /// Logical bounds (origin_x, origin_y, width, height) of the
     /// display the session is running on. Cached at session-open time
     /// so multi-monitor windows can be sized and positioned without a
@@ -1444,9 +1447,9 @@ pub struct ScrollSession {
     /// revealed rows appended below. Capped at `PREVIEW_STRIP_MAX_H`,
     /// keeping the newest rows.
     pub preview_strip: Option<image::RgbaImage>,
-    /// Cached `iced::Handle` for `preview_strip`, rebuilt once per
+    /// Cached `readshot_gpui::Handle` for `preview_strip`, rebuilt once per
     /// accepted frame so the window doesn't re-clone RGBA per redraw.
-    pub preview_handle: Option<iced::widget::image::Handle>,
+    pub preview_handle: Option<readshot_gpui::widget::image::Handle>,
     /// Estimated stitched height (source px): the first frame's full
     /// height plus each accepted frame's measured scroll offset.
     pub stitched_rows: u32,
@@ -1640,13 +1643,13 @@ pub struct LastRegion {
 /// Runtime state for one pinned capture window.
 #[derive(Clone, Debug)]
 pub struct PinState {
-    pub handle: iced::widget::image::Handle,
+    pub handle: readshot_gpui::widget::image::Handle,
     pub opacity: f32,
     pub locked: bool,
 }
 
 impl PinState {
-    pub fn new(handle: iced::widget::image::Handle) -> Self {
+    pub fn new(handle: readshot_gpui::widget::image::Handle) -> Self {
         Self {
             handle,
             opacity: 1.0,
@@ -1939,7 +1942,7 @@ impl App {
         match message {
             Message::App(msg) => self.apply_app_sync(msg),
             Message::Settings(msg) => self.apply_settings_sync(msg),
-            // These drive flows that need the iced Task machinery
+            // These drive flows that need the GUI Task machinery
             // (capture, OCR, save, history, windows); `runtime::update`
             // handles them. Named, not `_`, so a new wrapper is decided.
             Message::Editor(_)

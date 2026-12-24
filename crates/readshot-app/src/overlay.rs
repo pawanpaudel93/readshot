@@ -24,12 +24,12 @@
 //! positioned at the display's origin. The capture path passes them
 //! straight through to `CaptureRequest.rect`.
 
-use iced::keyboard::{self, key::Named, Key};
-use iced::mouse;
-use iced::widget::canvas::{
+use readshot_gpui::keyboard::{self, key::Named, Key};
+use readshot_gpui::mouse;
+use readshot_gpui::widget::canvas::{
     Action, Cache, Event, Fill, Frame, Geometry, Path, Program, Stroke, Text as CanvasText,
 };
-use iced::{Color, Point, Rectangle, Renderer, Theme};
+use readshot_gpui::{Color, Point, Rectangle, Theme};
 
 use crate::app::{CaptureIntent, CaptureMsg, Message};
 
@@ -58,7 +58,7 @@ pub struct OverlayProgram {
     /// selection with this intent instead of committing an editable
     /// selection and showing the quick-action toolbar.
     pub auto_confirm_intent: Option<CaptureIntent>,
-    /// Runtime-tracked Shift state. iced 0.14 does not reliably route modifier
+    /// Runtime-tracked Shift state. readshot-gpui does not reliably route modifier
     /// changes into canvas widgets, so the daemon listens globally and
     /// passes the current modifier state in here on each view().
     pub shift_held: bool,
@@ -73,7 +73,7 @@ pub struct OverlayState {
     /// The mouse op currently in flight (button held). `None` while
     /// the user is just hovering over a committed selection.
     pub(crate) active: Option<Active>,
-    /// `true` while Shift is held. Mouse events in iced 0.14 don't
+    /// `true` while Shift is held. Mouse events in readshot-gpui don't
     /// carry modifier state, so the canvas tracks Shift itself via
     /// `KeyPressed` / `KeyReleased`. Only used to constrain the
     /// initial drag to a perfect square.
@@ -85,7 +85,7 @@ pub struct OverlayState {
     pub(crate) too_small_hint: bool,
     /// Static full-window dim veil. It only changes when the overlay
     /// size changes, so keep it out of the cursor-move redraw path.
-    veil_cache: Cache<Renderer>,
+    veil_cache: Cache,
 }
 
 #[derive(Clone, Debug)]
@@ -277,7 +277,7 @@ const CHROME_FILL: Color = Color {
     ..DARK.float
 };
 
-fn draw_crosshair(frame: &mut Frame<Renderer>, bounds: Rectangle, point: Point) {
+fn draw_crosshair(frame: &mut Frame, bounds: Rectangle, point: Point) {
     let left = 0.0;
     let right = bounds.width.max(0.0);
     let top = 0.0;
@@ -444,11 +444,14 @@ fn hint_pill_rect(bounds: Rectangle, segs: Vec<HintSeg>) -> (Vec<HintSeg>, Recta
     let segs = fit_hint_segments(segs, bounds.width - 48.0);
     let box_w = segs_width(&segs);
     let x0 = ((bounds.width - box_w) / 2.0).max(0.0);
-    let rect = Rectangle::new(Point::new(x0, HINT_TOP), iced::Size::new(box_w, HINT_H));
+    let rect = Rectangle::new(
+        Point::new(x0, HINT_TOP),
+        readshot_gpui::Size::new(box_w, HINT_H),
+    );
     (segs, rect)
 }
 
-fn draw_overlay_hint(frame: &mut Frame<Renderer>, bounds: Rectangle, segs: Vec<HintSeg>) {
+fn draw_overlay_hint(frame: &mut Frame, bounds: Rectangle, segs: Vec<HintSeg>) {
     let (segs, rect) = hint_pill_rect(bounds, segs);
     let x0 = rect.x;
     let pill = Path::rounded_rectangle(rect.position(), rect.size(), (HINT_H / 2.0).into());
@@ -460,7 +463,7 @@ fn draw_overlay_hint(frame: &mut Frame<Renderer>, bounds: Rectangle, segs: Vec<H
             .with_width(1.0),
     );
 
-    let font = iced::Font::with_name(readshot_core::render::FONT_FAMILY);
+    let font = readshot_gpui::Font::with_name(readshot_core::render::FONT_FAMILY);
     let mid_y = HINT_TOP + HINT_H / 2.0;
     let mut x = x0 + 16.0;
     for seg in &segs {
@@ -476,9 +479,9 @@ fn draw_overlay_hint(frame: &mut Frame<Renderer>, bounds: Rectangle, segs: Vec<H
                     content: (*t).to_string(),
                     position: Point::new(x, mid_y),
                     color,
-                    size: iced::Pixels(HINT_TEXT_SIZE),
+                    size: readshot_gpui::Pixels(HINT_TEXT_SIZE),
                     font,
-                    align_y: iced::alignment::Vertical::Center,
+                    align_y: readshot_gpui::alignment::Vertical::Center,
                     ..Default::default()
                 });
             }
@@ -486,7 +489,7 @@ fn draw_overlay_hint(frame: &mut Frame<Renderer>, bounds: Rectangle, segs: Vec<H
                 let chip_h = 20.0;
                 let chip = Path::rounded_rectangle(
                     Point::new(x, mid_y - chip_h / 2.0),
-                    iced::Size::new(w, chip_h),
+                    readshot_gpui::Size::new(w, chip_h),
                     5.0.into(),
                 );
                 frame.fill(&chip, DARK.kbd_bg);
@@ -494,11 +497,10 @@ fn draw_overlay_hint(frame: &mut Frame<Renderer>, bounds: Rectangle, segs: Vec<H
                     content: (*k).to_string(),
                     position: Point::new(x + w / 2.0, mid_y),
                     color: DARK.t2,
-                    size: iced::Pixels(HINT_KEY_SIZE),
+                    size: readshot_gpui::Pixels(HINT_KEY_SIZE),
                     font,
-                    align_x: iced::alignment::Horizontal::Center.into(),
-                    align_y: iced::alignment::Vertical::Center,
-                    ..Default::default()
+                    align_x: readshot_gpui::alignment::Horizontal::Center.into(),
+                    align_y: readshot_gpui::alignment::Vertical::Center,
                 });
             }
         }
@@ -748,12 +750,12 @@ impl Program<Message> for OverlayProgram {
         cursor: mouse::Cursor,
     ) -> Option<Action<Message>> {
         // Modifier changes do not reliably reach canvas widgets in
-        // iced 0.14, so the runtime tracks Shift globally and threads the current
+        // readshot-gpui, so the runtime tracks Shift globally and threads the current
         // state into `self.shift_held`. Sync it into the program state
         // on every event so the rest of the draw path (which reads
         // state.shift_held) can stay unchanged. A direct
         // `KeyPressed { modifiers, .. }` branch is kept below as a
-        // fallback for the rare case where iced does deliver them.
+        // fallback for the rare case where readshot-gpui does deliver them.
         if state.shift_held != self.shift_held {
             state.shift_held = self.shift_held;
             if state.active.is_some() {
@@ -959,7 +961,7 @@ impl Program<Message> for OverlayProgram {
                 }
                 if let Some(domain) = updated_selection.and_then(rect_to_domain) {
                     // `Action::publish` already produces a redraw,
-                    // per iced::widget::canvas::Action docs.
+                    // per readshot_gpui::widget::canvas::Action docs.
                     return Some(Action::publish(Message::Capture(
                         CaptureMsg::OverlaySelectionChanged {
                             display_id: self.display_id.clone(),
@@ -1040,12 +1042,11 @@ impl Program<Message> for OverlayProgram {
     fn draw(
         &self,
         state: &Self::State,
-        renderer: &Renderer,
         _theme: &Theme,
         bounds: Rectangle,
         cursor: mouse::Cursor,
-    ) -> Vec<Geometry<Renderer>> {
-        let mut frame = Frame::new(renderer, bounds.size());
+    ) -> Vec<Geometry> {
+        let mut frame = Frame::new(bounds.size());
         let cursor_point = cursor.position_in(bounds);
 
         let current_rect = state.current_rect();
@@ -1065,7 +1066,7 @@ impl Program<Message> for OverlayProgram {
         }
 
         let Some(rect) = current_rect else {
-            let veil = state.veil_cache.draw(renderer, bounds.size(), |frame| {
+            let veil = state.veil_cache.draw(bounds.size(), |frame| {
                 frame.fill(&Path::rectangle(Point::ORIGIN, bounds.size()), VEIL);
             });
             if let Some(point) = crosshair_point(state, cursor_point) {
@@ -1076,7 +1077,7 @@ impl Program<Message> for OverlayProgram {
 
         // Punch the selection out of the veil (even-odd) so it shows the
         // screen at full brightness, then draw a clean two-tone edge.
-        let mut veil_frame = Frame::new(renderer, bounds.size());
+        let mut veil_frame = Frame::new(bounds.size());
         let veil_path = Path::new(|b| {
             b.rectangle(Point::ORIGIN, bounds.size());
             b.rectangle(Point::new(rect.x, rect.y), rect.size());
@@ -1085,7 +1086,7 @@ impl Program<Message> for OverlayProgram {
             &veil_path,
             Fill {
                 style: VEIL.into(),
-                rule: iced::widget::canvas::fill::Rule::EvenOdd,
+                rule: readshot_gpui::widget::canvas::fill::Rule::EvenOdd,
             },
         );
         let path = Path::rectangle(Point::new(rect.x, rect.y), rect.size());
@@ -1116,7 +1117,7 @@ impl Program<Message> for OverlayProgram {
             // text already uses the bundled monospace family.
             let badge_path = Path::rounded_rectangle(
                 Point::new(bx, by),
-                iced::Size::new(badge_w, badge_h),
+                readshot_gpui::Size::new(badge_w, badge_h),
                 6.0.into(),
             );
             frame.fill(&badge_path, CHROME_FILL);
@@ -1130,8 +1131,8 @@ impl Program<Message> for OverlayProgram {
                 content: label,
                 position: Point::new(bx + 8.0, by + 4.0),
                 color: DARK.t1,
-                size: iced::Pixels(11.5),
-                font: iced::Font::with_name(readshot_core::render::FONT_FAMILY),
+                size: readshot_gpui::Pixels(11.5),
+                font: readshot_gpui::Font::with_name(readshot_core::render::FONT_FAMILY),
                 ..Default::default()
             });
         }
@@ -1264,12 +1265,7 @@ mod tests {
         m: keyboard::Modifiers,
     ) -> Option<Message> {
         let event = Event::Keyboard(keyboard::Event::KeyPressed {
-            modified_key: key.clone(),
             key,
-            physical_key: keyboard::key::Physical::Unidentified(
-                keyboard::key::NativeCode::Unidentified,
-            ),
-            location: keyboard::Location::Standard,
             modifiers: m,
             text: None,
             repeat: false,
@@ -1350,7 +1346,7 @@ mod tests {
     #[test]
     fn overlay_shortcuts_map_to_intents_and_nudges() {
         use crate::app::CaptureIntent as I;
-        use iced::keyboard::{key::Named, Key, Modifiers};
+        use readshot_gpui::keyboard::{key::Named, Key, Modifiers};
         let ch = |c: &str| Key::Character(c.into());
         assert_eq!(
             overlay_shortcut(&ch("c"), Modifiers::COMMAND),

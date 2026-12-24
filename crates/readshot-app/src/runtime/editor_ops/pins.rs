@@ -29,11 +29,11 @@ pub(super) fn handle_pin_message(state: &mut App, message: PinMsg) -> Task<Messa
 /// `PinMsg::WindowReady`.
 pub(super) fn on_pin_window_ready(
     state: &mut App,
-    id: iced::window::Id,
-    handle: iced::widget::image::Handle,
+    id: readshot_gpui::window::Id,
+    handle: readshot_gpui::widget::image::Handle,
 ) -> Task<Message> {
     // The eager insert above already covers most cases; this
-    // re-key handles the (rare) scenario where the iced
+    // re-key handles the (rare) scenario where the GUI
     // runtime hands us a different id than the one returned
     // by `window::open` synchronously. Idempotent insert.
     state
@@ -44,7 +44,10 @@ pub(super) fn on_pin_window_ready(
 }
 
 /// `PinMsg::ClosePressed`.
-pub(super) fn on_pin_close_pressed(state: &mut App, id: iced::window::Id) -> Task<Message> {
+pub(super) fn on_pin_close_pressed(
+    state: &mut App,
+    id: readshot_gpui::window::Id,
+) -> Task<Message> {
     state.windows.forget(id);
     state.pins.remove(&id);
     if state.hovered_pin == Some(id) {
@@ -56,9 +59,9 @@ pub(super) fn on_pin_close_pressed(state: &mut App, id: iced::window::Id) -> Tas
 /// `PinMsg::KeyPressed`.
 pub(super) fn on_pin_key_pressed(
     state: &mut App,
-    window: iced::window::Id,
-    key: iced::keyboard::Key,
-    modifiers: iced::keyboard::Modifiers,
+    window: readshot_gpui::window::Id,
+    key: readshot_gpui::keyboard::Key,
+    modifiers: readshot_gpui::keyboard::Modifiers,
 ) -> Task<Message> {
     // The keyboard subscription is global; only act when the
     // focused window is actually a live pin. Copy the opacity out
@@ -103,23 +106,24 @@ pub(super) fn on_pin_key_pressed(
             )
         }
         Some(PinKeyAction::Nudge(dx, dy)) => {
-            // iced exposes no relative move; read the current
+            // readshot-gpui exposes no relative move; read the current
             // logical position, then move_to the offset point.
-            window::position(window)
-                .and_then(move |p| window::move_to(window, iced::Point::new(p.x + dx, p.y + dy)))
+            window::position(window).and_then(move |p| {
+                window::move_to(window, readshot_gpui::Point::new(p.x + dx, p.y + dy))
+            })
         }
         None => Task::none(),
     }
 }
 
 /// `PinMsg::Hovered(id, true)`.
-pub(super) fn on_pin_hovered(state: &mut App, id: iced::window::Id) -> Task<Message> {
+pub(super) fn on_pin_hovered(state: &mut App, id: readshot_gpui::window::Id) -> Task<Message> {
     state.hovered_pin = Some(id);
     Task::none()
 }
 
 /// `PinMsg::Hovered(id, false)`.
-pub(super) fn on_pin_unhovered(state: &mut App, id: iced::window::Id) -> Task<Message> {
+pub(super) fn on_pin_unhovered(state: &mut App, id: readshot_gpui::window::Id) -> Task<Message> {
     if state.hovered_pin == Some(id) {
         state.hovered_pin = None;
     }
@@ -129,7 +133,7 @@ pub(super) fn on_pin_unhovered(state: &mut App, id: iced::window::Id) -> Task<Me
 /// `PinMsg::OpacityChanged`.
 pub(super) fn on_pin_opacity_changed(
     state: &mut App,
-    id: iced::window::Id,
+    id: readshot_gpui::window::Id,
     opacity: f32,
 ) -> Task<Message> {
     if let Some(pin) = state.pins.get_mut(&id).filter(|pin| !pin.locked) {
@@ -139,7 +143,7 @@ pub(super) fn on_pin_opacity_changed(
 }
 
 /// `PinMsg::LockToggled`.
-pub(super) fn on_pin_lock_toggled(state: &mut App, id: iced::window::Id) -> Task<Message> {
+pub(super) fn on_pin_lock_toggled(state: &mut App, id: readshot_gpui::window::Id) -> Task<Message> {
     if let Some(pin) = state.pins.get_mut(&id) {
         pin.locked = !pin.locked;
     }

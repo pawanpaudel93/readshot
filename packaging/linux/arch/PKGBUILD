@@ -11,6 +11,7 @@ depends=(
   'libxcb'
   'wayland'
   'libxkbcommon'
+  'libxkbcommon-x11'
   'fontconfig'
   'dbus'
   'libayatana-appindicator'

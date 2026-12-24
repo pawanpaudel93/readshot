@@ -3,8 +3,8 @@
 
 use std::time::Duration;
 
-use iced::widget::{button, container, row, text, tooltip, Space};
-use iced::{Alignment, Border, Color, Element, Length, Shadow, Theme, Vector};
+use readshot_gpui::widget::{button, container, row, text, tooltip, Space};
+use readshot_gpui::{Alignment, Border, Color, Element, Length, Shadow, Theme, Vector};
 
 use super::*;
 use crate::app::Message;
@@ -255,7 +255,6 @@ pub(crate) fn tooltip_style(theme: &Theme) -> container::Style {
             offset: Vector::new(0.0, 8.0),
             blur_radius: 20.0,
         },
-        ..container::Style::default()
     }
 }
 
@@ -307,7 +306,7 @@ pub(crate) fn key_chip_on_primary_colors(p: &Palette) -> (Color, Color) {
 }
 
 /// Key chip for use inside a Primary button.
-pub(crate) fn key_chip_on_primary<'a>(label: impl text::IntoFragment<'a>) -> Element<'a, Message> {
+pub(crate) fn key_chip_on_primary<'a>(label: impl text::IntoText) -> Element<'a, Message> {
     container(text(label).size(TYPE_MICRO).style(|theme| text::Style {
         color: Some(key_chip_on_primary_colors(palette_for(theme)).1),
     }))
@@ -324,7 +323,7 @@ pub(crate) fn key_chip_on_primary<'a>(label: impl text::IntoFragment<'a>) -> Ele
 }
 
 /// Key chip that follows the theme (legends, footers, hints).
-pub(crate) fn key_chip<'a>(label: impl text::IntoFragment<'a>) -> Element<'a, Message> {
+pub(crate) fn key_chip<'a>(label: impl text::IntoText) -> Element<'a, Message> {
     key_chip_enabled(label, true)
 }
 
@@ -340,7 +339,7 @@ pub(crate) fn key_chip_colors(p: &Palette, enabled: bool) -> (Color, Color) {
 
 /// [`key_chip`] that dims when `enabled` is false.
 pub(crate) fn key_chip_enabled<'a>(
-    label: impl text::IntoFragment<'a>,
+    label: impl text::IntoText,
     enabled: bool,
 ) -> Element<'a, Message> {
     container(
@@ -363,8 +362,8 @@ pub(crate) fn key_chip_enabled<'a>(
 }
 
 /// Every icon-only control goes through this: name + optional key chip,
-/// 400 ms hover delay. (iced shows tooltips on hover only; keyboard-focus
-/// tooltips are not available in iced 0.14 — documented limitation.)
+/// 400 ms hover delay. (readshot-gpui shows tooltips on hover only; keyboard-focus
+/// tooltips are not available in readshot-gpui — documented limitation.)
 pub(crate) fn tooltip_with_key<'a>(
     content: impl Into<Element<'a, Message>>,
     name: impl Into<String>,
@@ -392,13 +391,13 @@ pub(crate) fn tooltip_with_hint<'a>(
     if let Some(k) = key {
         r = r.push(key_chip_on_dark(k));
     }
-    let body: Element<'a, Message> = match hint {
-        Some(h) => iced::widget::column![
+    let body: Element<'static, Message> = match hint {
+        Some(h) => readshot_gpui::widget::column![
             r,
             container(
                 text(h)
                     .size(TYPE_CAPTION)
-                    .wrapping(iced::widget::text::Wrapping::Word)
+                    .wrapping(readshot_gpui::widget::text::Wrapping::Word)
             )
             .max_width(TOOLTIP_HINT_MAX_W),
         ]
@@ -423,13 +422,13 @@ pub(crate) fn mono_readout_width(widest: &str, size: f32) -> f32 {
 
 /// A right-aligned mono readout with room for `widest`: the digits and
 /// unit hold their place as the value changes.
-pub(crate) fn mono_readout<'a>(value: String, widest: &str) -> iced::widget::Text<'a> {
+pub(crate) fn mono_readout<'a>(value: String, widest: &str) -> readshot_gpui::widget::Text<'a> {
     text(value)
         .font(crate::runtime::mono_font())
         .size(TYPE_CAPTION)
         .width(Length::Fixed(mono_readout_width(widest, TYPE_CAPTION)))
-        .align_x(iced::alignment::Horizontal::Right)
-        .wrapping(iced::widget::text::Wrapping::None)
+        .align_x(readshot_gpui::alignment::Horizontal::Right)
+        .wrapping(readshot_gpui::widget::text::Wrapping::None)
 }
 
 /// A pixel size as every readout writes it: "1200 × 800 px".
@@ -480,7 +479,7 @@ pub(crate) fn focus_ring<'a>(
         .width(Length::Fill)
         .height(Length::Fill)
         .style(move |theme| focus_ring_style(theme, on));
-    iced::widget::Stack::with_children([content, ring.into()])
+    readshot_gpui::widget::Stack::with_children([content, ring.into()])
         .width(size.width)
         .height(size.height)
         .into()
@@ -567,10 +566,14 @@ pub(crate) fn toast<'a>(
     };
     let mut r = row![
         text(toast_glyph(kind)).size(TYPE_BODY).style(dot_style),
-        text(message)
-            .size(TYPE_BODY)
-            .style(text_t1)
-            .wrapping(text::Wrapping::Word),
+        // Leaves room for the buttons: a long message would take it all.
+        container(
+            text(message)
+                .size(TYPE_BODY)
+                .style(text_t1)
+                .wrapping(text::Wrapping::Word),
+        )
+        .max_width(if action.is_some() { 300 } else { 460 }),
     ]
     .spacing(SP2)
     .align_y(Alignment::Center);
@@ -593,12 +596,12 @@ pub(crate) fn toast<'a>(
 /// Text fields: raised fill, 1 px border, 2 px accent ring when focused.
 pub(crate) fn text_input_style(
     theme: &Theme,
-    status: iced::widget::text_input::Status,
-) -> iced::widget::text_input::Style {
-    use iced::widget::text_input::Status;
+    status: readshot_gpui::widget::text_input::Status,
+) -> readshot_gpui::widget::text_input::Style {
+    use readshot_gpui::widget::text_input::Status;
     let p = palette_for(theme);
     let focused = matches!(status, Status::Focused { .. });
-    iced::widget::text_input::Style {
+    readshot_gpui::widget::text_input::Style {
         background: p.raised.into(),
         border: Border {
             radius: R_BUTTON.into(),
@@ -620,7 +623,8 @@ pub(crate) fn group_row<'a>(
     control: Element<'a, Message>,
 ) -> Element<'a, Message> {
     let help = help.into();
-    let mut left = iced::widget::column![text(label).size(TYPE_BODY).style(text_t1)].spacing(2);
+    let mut left =
+        readshot_gpui::widget::column![text(label).size(TYPE_BODY).style(text_t1)].spacing(2);
     if !help.is_empty() {
         left = left.push(
             text(help)
@@ -697,19 +701,19 @@ pub(crate) fn empty_state<'a>(
             },
             ..container::Style::default()
         });
-    let mut col = iced::widget::column![
+    let mut col = readshot_gpui::widget::column![
         tile,
         text(title)
             .size(TYPE_BODY)
-            .font(iced::Font {
-                weight: iced::font::Weight::Semibold,
-                ..iced::Font::DEFAULT
+            .font(readshot_gpui::Font {
+                weight: readshot_gpui::font::Weight::Semibold,
+                ..readshot_gpui::Font::DEFAULT
             })
             .style(text_t1),
         text(body)
             .size(TYPE_CAPTION)
             .style(text_t2)
-            .align_x(iced::alignment::Horizontal::Center),
+            .align_x(readshot_gpui::alignment::Horizontal::Center),
     ]
     .spacing(SP2)
     .align_x(Alignment::Center)
@@ -726,7 +730,7 @@ pub(crate) fn empty_state<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use iced::widget::button::Status;
+    use readshot_gpui::widget::button::Status;
 
     fn dark() -> Theme {
         readshot_theme_for(ThemeMode::Dark)
@@ -737,7 +741,7 @@ mod tests {
 
     fn bg(s: &button::Style) -> Color {
         match s.background {
-            Some(iced::Background::Color(c)) => c,
+            Some(readshot_gpui::Background::Color(c)) => c,
             _ => Color::TRANSPARENT,
         }
     }
@@ -937,7 +941,7 @@ mod focus_ring_tests {
     /// the field and every surface a field sits on, in both themes.
     #[test]
     fn a_text_field_edge_meets_non_text_contrast() {
-        use iced::widget::text_input::Status;
+        use readshot_gpui::widget::text_input::Status;
         for mode in [ThemeMode::Dark, ThemeMode::Light] {
             let p = palette(mode);
             let theme = readshot_theme_for(mode);

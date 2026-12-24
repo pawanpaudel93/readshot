@@ -1,13 +1,13 @@
 //! Image handles for the History window's thumbnails and preview.
 //!
-//! iced 0.14 keys a `Handle::from_path` by a hash of the path alone, so a
+//! readshot-gpui keys a `Handle::from_path` by a hash of the path alone, so a
 //! raster it decoded stays in the renderer's cache under that id. A scrub
 //! replaces a record's PNG and thumbnail **at the same paths**: with path
 //! handles, a History window kept open on the record would go on drawing
 //! the unredacted image. Handles here are keyed by the file as it is now
 //! (size, modification time, and on Unix the inode, which a scrub's
 //! rename always changes): a replaced file gets a new handle, with a new
-//! id, so the old raster is never drawn again (and is trimmed by iced
+//! id, so the old raster is never drawn again (and is trimmed by readshot-gpui
 //! once unused).
 //!
 //! A handle holds the file's encoded bytes, so the cache is bounded by
@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
 
-use iced::widget::image::Handle;
+use readshot_gpui::widget::image::Handle;
 
 /// What identifies a file's present contents.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -286,7 +286,7 @@ mod tests {
         let replaced = history_image_handle(&path);
         assert_ne!(replaced.id(), first.id());
         assert!(matches!(&replaced, Handle::Bytes(_, b) if b.as_ref() == b"after, redacted"));
-        // The same path's id differs from the path-keyed handle iced would
+        // The same path's id differs from the path-keyed handle readshot-gpui would
         // reuse for any contents.
         assert_ne!(first.id(), Handle::from_path(&path).id());
     }
