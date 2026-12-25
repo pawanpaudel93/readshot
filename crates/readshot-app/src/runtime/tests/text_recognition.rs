@@ -299,7 +299,7 @@ fn background_recognition_failure_is_quiet_with_the_panel_closed() {
 
 #[tokio::test]
 async fn history_ocr_feeds_the_editor_first_and_stores_the_layout_text() {
-    let (msgs, coord, record, _dir) = run_persist_history(
+    let (msgs, coord, record, dir) = run_persist_history(
         FakeOcrEngine::with_text("one\n\ntwo"),
         solid(16, 16),
         Some(7),
@@ -327,6 +327,14 @@ async fn history_ocr_feeds_the_editor_first_and_stores_the_layout_text() {
     let stored = coord.history_list().unwrap();
     let stored = stored.iter().find(|r| r.id == record.id).unwrap();
     assert_eq!(stored.ocr_text.as_deref(), Some("one\n\ntwo"));
+    let thumb = dir
+        .path()
+        .join("history")
+        .join(FsHistoryStore::thumbnail_path(&record));
+    assert_eq!(
+        std::fs::read(thumb).ok(),
+        readshot_core::history::thumbnail_png(&solid(16, 16))
+    );
 
     // No editor session: nothing is sent to an editor.
     let (msgs, _, _, _dir) =
@@ -1452,6 +1460,7 @@ async fn a_history_save_that_fails_is_reported_never_as_success() {
         .record_history(
             record.clone(),
             readshot_core::encode_png(&img).unwrap(),
+            readshot_core::history::thumbnail_png(&img),
             readshot_core::HistoryRetention::Last50,
             chrono::Utc::now(),
         )

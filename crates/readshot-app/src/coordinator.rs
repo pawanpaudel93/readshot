@@ -25,7 +25,7 @@
 //!    * `Pin` → spawn pin window.
 //!    * `Discard` → no-op.
 //! 7. If preferences allow history, call
-//!    `record_history(record, png_bytes)`.
+//!    `record_history(record, png_bytes, thumb)`.
 
 use std::sync::Arc;
 
@@ -1409,14 +1409,16 @@ impl CaptureCoordinator {
     }
 
     /// Append a capture to history, respecting the retention policy.
-    /// Off (or no store) → `Ok`, nothing written. Other policies → save
-    /// and apply retention. A failed save is the error (the capture is
+    /// `thumb` is [`readshot_core::history::thumbnail_png`] of the same
+    /// image. Off (or no store) → `Ok`, nothing written. Other policies →
+    /// save and apply retention. A failed save is the error (the capture is
     /// not in History); a failed retention pass after a good save is
     /// only logged.
     pub async fn record_history(
         &self,
         record: CaptureRecord,
         png_bytes: Vec<u8>,
+        thumb: Option<Vec<u8>>,
         policy: HistoryRetention,
         now: chrono::DateTime<chrono::Utc>,
     ) -> Result<(), readshot_core::HistoryError> {
@@ -1426,13 +1428,13 @@ impl CaptureCoordinator {
         let Some(history) = &self.history else {
             return Ok(());
         };
-        // `save` writes the PNG, decodes it again to render a
-        // thumbnail, and fsyncs — synchronous fs/CPU work that would
-        // otherwise stall a tokio worker for the duration.
+        // The save writes files and fsyncs (and renders a parked scrub):
+        // synchronous fs/CPU work that would otherwise stall a tokio
+        // worker for the duration.
         let history = Arc::clone(history);
         let scrubs = Arc::clone(&self.scrubs);
         let join = tokio::task::spawn_blocking(move || {
-            if let Err(e) = save_capture(history.as_ref(), &scrubs, &record, &png_bytes) {
+            if let Err(e) = save_capture(history.as_ref(), &scrubs, &record, &png_bytes, thumb.as_deref()) {
                 tracing::warn!(target: readshot_core::log::cat::HISTORY, "history save failed: {e}");
                 return Err(e);
             }
@@ -1464,8 +1466,8 @@ fn save_capture(
     scrubs: &Scrubs,
     record: &CaptureRecord,
     png: &[u8],
+    thumb: Option<&[u8]>,
 ) -> Result<(), readshot_core::HistoryError> {
-    let raw_thumb = readshot_core::history::thumbnail_png_from_bytes(png);
     loop {
         let parked = lock(&scrubs.book).parked.get(&record.id).cloned();
         // Everything slow happens here, without a lock: render and stage
@@ -1476,7 +1478,7 @@ fn save_capture(
             .as_ref()
             .map(|(scrubbed, bytes, thumb)| history.stage_image(scrubbed, bytes, thumb.as_deref()));
         let need_raw = !matches!(staged_scrub, Some(Ok(_)));
-        let staged_raw = need_raw.then(|| history.stage_image(record, png, raw_thumb.as_deref()));
+        let staged_raw = need_raw.then(|| history.stage_image(record, png, thumb));
         let mut b = lock(&scrubs.book);
         if b.parked.get(&record.id).map(|j| j.seq) != parked.as_ref().map(|j| j.seq) {
             continue; // changed meanwhile; staged files drop
@@ -2049,6 +2051,7 @@ mod tests {
             .record_history(
                 record.clone(),
                 raw,
+                readshot_core::history::thumbnail_png(&base),
                 HistoryRetention::Unlimited,
                 chrono::Utc::now(),
             )
@@ -2080,6 +2083,7 @@ mod tests {
             .record_history(
                 record.clone(),
                 raw,
+                readshot_core::history::thumbnail_png(&raw_img),
                 HistoryRetention::Unlimited,
                 chrono::Utc::now(),
             )
@@ -2107,6 +2111,7 @@ mod tests {
             .record_history(
                 record.clone(),
                 raw,
+                readshot_core::history::thumbnail_png(&base),
                 HistoryRetention::Unlimited,
                 chrono::Utc::now(),
             )

@@ -125,6 +125,7 @@ async fn a_capture_saved_after_the_editor_closed_is_still_scrubbed() {
         .record_history(
             record.clone(),
             raw,
+            readshot_core::history::thumbnail_png(&solid(64, 64)),
             readshot_core::HistoryRetention::Unlimited,
             chrono::Utc::now(),
         )

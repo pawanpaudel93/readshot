@@ -1623,12 +1623,16 @@ async fn persist_history(
         let record = record.clone();
         let mut output = output.clone();
         async move {
-            // Best-compression encode is CPU-heavy on large captures —
-            // keep it off the async workers.
-            let encoded =
-                tokio::task::spawn_blocking(move || readshot_core::encode_png(&img)).await;
-            let buf = match encoded {
-                Ok(Ok(buf)) => buf,
+            // The encode is CPU-heavy on large captures — keep it off the
+            // async workers. The thumbnail comes from the pixels at hand,
+            // not from decoding the PNG again.
+            let encoded = tokio::task::spawn_blocking(move || {
+                let png = readshot_core::encode_png(&img)?;
+                Ok::<_, image::ImageError>((png, readshot_core::history::thumbnail_png(&img)))
+            })
+            .await;
+            let (png, thumb) = match encoded {
+                Ok(Ok(encoded)) => encoded,
                 Ok(Err(e)) => {
                     tracing::warn!(target: readshot_core::log::cat::HISTORY, "png encode: {e}");
                     return false;
@@ -1639,7 +1643,7 @@ async fn persist_history(
                 }
             };
             let record_id = record.id;
-            if let Err(e) = coord.record_history(record, buf, policy, now).await {
+            if let Err(e) = coord.record_history(record, png, thumb, policy, now).await {
                 // Not saved: no success signal, no text step.
                 let _ = output
                     .send(Message::History(HistoryMsg::RecordSaveFailed {
