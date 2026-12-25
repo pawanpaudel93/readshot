@@ -1185,11 +1185,12 @@ pub(crate) fn copy_all_mask(ed: &crate::editor::EditorSession) -> CopyAllMask {
 /// "(no capture)" fallback.
 fn open_pin_window(
     state: &mut App,
-    img: image::RgbaImage,
+    img: impl Into<readshot_ui::editor::Flattened>,
     display_bounds: Option<(f32, f32, f32, f32)>,
 ) -> Task<Message> {
-    let settings = pin_window_settings((img.width(), img.height()), display_bounds);
-    let handle = rgba_handle(img);
+    let img = img.into();
+    let settings = pin_window_settings(img.dimensions(), display_bounds);
+    let handle = img.handle();
     let (id, open_task) = window::open(settings);
     state.windows.register(id, WindowKind::Pin);
     state

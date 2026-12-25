@@ -240,10 +240,11 @@ pub(crate) fn drain_ready_scroll_frames(session: &mut crate::app::ScrollSession)
 /// counts the frame's full height).
 pub(crate) fn accept_scroll_frame(
     session: &mut crate::app::ScrollSession,
-    image: image::RgbaImage,
+    image: impl Into<std::sync::Arc<image::RgbaImage>>,
     rows: Option<image::RgbaImage>,
     offset: Option<u32>,
 ) {
+    let image = image.into();
     if let Some(r) = rows {
         session.last_frame_rows_scaled = (image.height() as f32 * PREVIEW_STRIP_W as f32
             / image.width().max(1) as f32)
@@ -279,7 +280,7 @@ pub(crate) fn accept_scroll_frame(
     {
         session.cancel_armed_at = None;
     }
-    session.frames.push(std::sync::Arc::new(image));
+    session.frames.push(image);
     session.frame_tick = session.frame_tick.wrapping_add(1);
     session.last_frame_at = Some(std::time::Instant::now());
     // Session never auto-stops on stillness — the user explicitly
@@ -761,6 +762,9 @@ fn on_scroll_stitched(state: &mut App, result: Result<image::RgbaImage, String>)
     let close_hud = close_scroll_windows(state, &session);
     match result {
         Ok(image) => {
+            // Shared with the History save: a tall one takes a tenth of a
+            // second to copy.
+            let image = std::sync::Arc::new(image);
             let (w, h) = (image.width(), image.height());
             // Kept in History like any other capture (when History is
             // on), through the same save and the same one OCR.
@@ -773,7 +777,7 @@ fn on_scroll_stitched(state: &mut App, result: Result<image::RgbaImage, String>)
             let history_task = if record.is_some() {
                 persist_history_task(
                     state.coordinator.clone(),
-                    image.clone(),
+                    std::sync::Arc::clone(&image),
                     record.clone(),
                     state.preferences.history_retention,
                     state.preferences.clone(),

@@ -139,6 +139,19 @@ impl From<RgbaImage> for Flattened {
     }
 }
 
+/// Shows `image` as it is, sharing its pixels.
+impl From<Arc<RgbaImage>> for Flattened {
+    fn from(image: Arc<RgbaImage>) -> Self {
+        let (width, height) = image.dimensions();
+        let pixels = readshot_gpui::widget::image::Bytes::from_owner(SharedPixels(image));
+        Self {
+            handle: readshot_gpui::widget::image::Handle::from_rgba(width, height, pixels),
+            width,
+            height,
+        }
+    }
+}
+
 impl Flattened {
     /// `drawn` rendered over `base`. With nothing to draw it shares
     /// `base`'s own pixels: a capture just opened isn't held twice.
@@ -146,14 +159,7 @@ impl Flattened {
         if !readshot_core::render::renders_unchanged(base, drawn) {
             return Self::new(render(base, drawn));
         }
-        let (width, height) = base.dimensions();
-        let pixels =
-            readshot_gpui::widget::image::Bytes::from_owner(SharedPixels(Arc::clone(base)));
-        Self {
-            handle: readshot_gpui::widget::image::Handle::from_rgba(width, height, pixels),
-            width,
-            height,
-        }
+        Arc::clone(base).into()
     }
 
     /// Take `image`'s pixels (no copy).
@@ -229,12 +235,12 @@ fn same_geometry(a: &Arc<DocGeometry>, b: &Arc<DocGeometry>) -> bool {
 }
 
 impl EditorState {
-    pub fn new(base: RgbaImage) -> Self {
+    pub fn new(base: impl Into<Arc<RgbaImage>>) -> Self {
         Self::with_annotations(base, Vec::new())
     }
 
-    pub fn with_annotations(base: RgbaImage, annotations: Vec<Annotation>) -> Self {
-        let base = Arc::new(base);
+    pub fn with_annotations(base: impl Into<Arc<RgbaImage>>, annotations: Vec<Annotation>) -> Self {
+        let base = base.into();
         let geometry = Arc::new(DocGeometry::original(Arc::clone(&base)));
         Self {
             base,

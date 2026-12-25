@@ -591,6 +591,10 @@ pub(super) fn on_region_captured(
     }
     match result {
         Ok(image) => {
+            // Shared with the History save: a copy of a big capture would
+            // hold up the UI. An intent that needs its own takes it in its
+            // task, off the UI thread.
+            let image = std::sync::Arc::new(image);
             let history_record = history_record_for_capture(
                 &image,
                 &display_id,
@@ -616,7 +620,7 @@ pub(super) fn on_region_captured(
             } else {
                 persist_history_task(
                     state.coordinator.clone(),
-                    image.clone(),
+                    std::sync::Arc::clone(&image),
                     history_record.clone(),
                     state.preferences.history_retention,
                     state.preferences.clone(),
@@ -630,7 +634,10 @@ pub(super) fn on_region_captured(
                     open_editor_window_replacing(state, editor, display_bounds)
                 }
                 crate::app::CaptureIntent::CopyToClipboard => {
-                    Task::perform(copy_image_to_clipboard(image), |r| {
+                    let copy = async {
+                        copy_image_to_clipboard(std::sync::Arc::unwrap_or_clone(image)).await
+                    };
+                    Task::perform(copy, |r| {
                         Message::Capture(CaptureMsg::OverlayCopyDone(r.map_err(|e| e.to_string())))
                     })
                 }
@@ -638,7 +645,11 @@ pub(super) fn on_region_captured(
                     let coord = state.coordinator.clone();
                     let prefs = state.preferences.clone();
                     let mask = editor_ops::CopyAllMask::None;
-                    Task::perform(ocr_then_copy(coord, image, prefs, false, mask), |r| {
+                    let copy = async {
+                        let image = std::sync::Arc::unwrap_or_clone(image);
+                        ocr_then_copy(coord, image, prefs, false, mask).await
+                    };
+                    Task::perform(copy, |r| {
                         Message::Capture(CaptureMsg::OverlayCopyTextDone(
                             r.map_err(|e| e.to_string()),
                         ))
@@ -648,13 +659,17 @@ pub(super) fn on_region_captured(
                     let seed = preferred_save_seed_dir(&state.preferences, &state.last_save_dir);
                     let template = state.preferences.filename_template.clone();
                     let format = state.preferences.default_format;
-                    Task::perform(save_image_via_picker(image, seed, template, format), |r| {
+                    let save = async move {
+                        let image = std::sync::Arc::unwrap_or_clone(image);
+                        save_image_via_picker(image, seed, template, format).await
+                    };
+                    Task::perform(save, |r| {
                         Message::Capture(CaptureMsg::OverlaySaveDone(r.map_err(|e| e.to_string())))
                     })
                 }
                 crate::app::CaptureIntent::Pin => {
                     let size = (image.width(), image.height());
-                    let handle = rgba_handle(image);
+                    let handle = readshot_ui::editor::Flattened::from(image).handle();
                     let (id, open_task) = window::open(pin_window_settings(size, display_bounds));
                     state.windows.register(id, WindowKind::Pin);
                     state
@@ -670,7 +685,11 @@ pub(super) fn on_region_captured(
                             Err("missing CLI interactive output path".into()),
                         )));
                     };
-                    Task::perform(write_cli_interactive_capture(image, output), |r| {
+                    let write = async {
+                        let image = std::sync::Arc::unwrap_or_clone(image);
+                        write_cli_interactive_capture(image, output).await
+                    };
+                    Task::perform(write, |r| {
                         Message::Capture(CaptureMsg::CliInteractiveWritten(
                             r.map_err(|e| e.to_string()),
                         ))
@@ -750,7 +769,7 @@ pub(super) fn on_region_captured(
 /// History keeps one, and sharing that record's OCR (`shared_session`)
 /// so the Text tab doesn't start a second one.
 pub(super) fn new_capture_editor(
-    image: image::RgbaImage,
+    image: std::sync::Arc<image::RgbaImage>,
     history_record: Option<readshot_core::CaptureRecord>,
     shared_session: Option<u64>,
     display_scale: f32,

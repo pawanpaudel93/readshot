@@ -1397,7 +1397,10 @@ impl EditorSession {
         Self::new_with_display_scale(image, 1.0)
     }
 
-    pub fn new_with_display_scale(image: image::RgbaImage, display_scale: f32) -> Self {
+    pub fn new_with_display_scale(
+        image: impl Into<std::sync::Arc<image::RgbaImage>>,
+        display_scale: f32,
+    ) -> Self {
         let mut model = Model::new(image);
         let (image_handle, shown, display_dirty) = initial_display(&mut model);
         let output_checkpoint = EditorOutputCheckpoint(model.snapshot());
@@ -1481,7 +1484,7 @@ impl EditorSession {
     }
 
     pub fn from_history_with_display_scale(
-        image: image::RgbaImage,
+        image: impl Into<std::sync::Arc<image::RgbaImage>>,
         record: CaptureRecord,
         display_scale: f32,
     ) -> Self {

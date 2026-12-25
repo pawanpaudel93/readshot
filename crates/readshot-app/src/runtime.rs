@@ -1538,7 +1538,7 @@ fn reset_settings_to_defaults(state: &mut App) {
 /// [`persist_history`] for the messages it emits.
 fn persist_history_task(
     coord: CaptureCoordinator,
-    img: image::RgbaImage,
+    img: Arc<image::RgbaImage>,
     record: Option<readshot_core::CaptureRecord>,
     policy: readshot_core::HistoryRetention,
     preferences: Preferences,
@@ -1578,7 +1578,7 @@ fn persist_history_task(
 ///   the store refused the record.
 async fn persist_history(
     coord: CaptureCoordinator,
-    img: image::RgbaImage,
+    img: impl Into<Arc<image::RgbaImage>>,
     record: Option<readshot_core::CaptureRecord>,
     policy: readshot_core::HistoryRetention,
     preferences: Preferences,
@@ -1593,9 +1593,10 @@ async fn persist_history(
         return;
     };
     let now = record.captured_at;
+    let img = img.into();
     let ocr = {
         let coord = coord.clone();
-        let req = ocr_request_for_image(img.clone(), &preferences);
+        let req = ocr_request_for_image(image::RgbaImage::clone(&img), &preferences);
         let mut output = output.clone();
         async move {
             let doc = coord.recognise_document(req).await;
@@ -1892,6 +1893,11 @@ impl EditorOutput {
             return Ok(flat);
         }
         readshot_core::beautify::render(&flat, &self.beautify)
+    }
+
+    /// The output when there is no Beautify to apply, shared: no copy.
+    pub(crate) fn unchanged(&self) -> Option<readshot_ui::editor::Flattened> {
+        self.is_identity().then(|| self.flat.clone())
     }
 
     /// `render` on a blocking worker: a beautified canvas near the pixel

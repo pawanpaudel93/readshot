@@ -1078,3 +1078,21 @@ fn off_macos_ctrl_alt_never_runs_an_editor_command() {
         assert_eq!(task.units(), 0, "Ctrl+Alt+{k} started a task");
     }
 }
+
+/// Copying a big document's pixels takes a tenth of a second, and a pin
+/// opens on the UI thread.
+#[test]
+fn a_pin_without_beautify_shares_the_documents_pixels() {
+    let mut app = build_app(Arc::new(FakePermissions::granted()));
+    let image = crate::editor::EditorSession::new(solid(30, 20));
+    let pixels = image.model.shared_base().as_raw().as_ptr();
+    app.editor = Some(image);
+    let _ = update(&mut app, Message::Editor(EditorMsg::PinRequested));
+    let pin = app.pins.values().next().expect("the pin opened at once");
+    match &pin.handle {
+        readshot_gpui::widget::image::Handle::Rgba { pixels: p, .. } => {
+            assert_eq!(p.as_ptr(), pixels)
+        }
+        other => panic!("{other:?}"),
+    }
+}
