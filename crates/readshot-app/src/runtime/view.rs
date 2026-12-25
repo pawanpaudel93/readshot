@@ -1024,14 +1024,9 @@ pub(crate) fn history_view(state: &App) -> Element<'_, Message> {
 
     let p = palette(state.theme_mode);
     let total = state.history_records.len();
-    // Filter once per frame: case-insensitive match on OCR text and
-    // the timestamp (shared with the MCP server's search).
-    let q = state.history_search.trim().to_lowercase();
-    let visible: Vec<&readshot_core::CaptureRecord> = state
-        .history_records
-        .iter()
-        .filter(|r| q.is_empty() || record_matches(r, &q))
-        .collect();
+    // Case-insensitive match on OCR text and the timestamp (shared with
+    // the MCP server's search).
+    let visible = state.history_records.visible(&state.history_search);
     let shown = visible.len();
     let visible_text_count = visible
         .iter()

@@ -49,7 +49,7 @@ mod ui_kit;
 pub(crate) use ui_kit::*;
 mod view;
 pub(crate) use view::*;
-mod history_select;
+pub(crate) mod history_select;
 pub(crate) use history_select::*;
 mod key_maps;
 pub(crate) use key_maps::*;

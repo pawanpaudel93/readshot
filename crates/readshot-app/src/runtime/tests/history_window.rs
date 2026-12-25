@@ -163,7 +163,7 @@ fn search_matches_text_display_size_and_local_time_in_any_case() {
     let mut b = readshot_core::CaptureRecord::new(at, 120, 90, "external");
     b.ocr_text = Some("beta invoice".into());
     let (a_id, b_id) = (a.id, b.id);
-    app.history_records = vec![a, b];
+    app.history_records = vec![a, b].into();
     app.history_selected_id = Some(a_id);
     let local = at
         .with_timezone(&chrono::Local)
