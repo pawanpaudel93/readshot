@@ -27,11 +27,12 @@
 //! 7. If preferences allow history, call
 //!    `record_history(record, png_bytes, thumb)`.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, Weak};
 
 use image::RgbaImage;
 use readshot_capture::{CaptureRequest, Capturer, DisplayInfo};
 use readshot_core::error::{CaptureError, OCRError};
+use readshot_core::text_lines::TextDocument;
 use readshot_core::{CaptureRecord, FsHistoryStore, HistoryRetention, HistoryStore};
 use readshot_ocr::{OCREngine, OCRRequest};
 
@@ -61,6 +62,28 @@ pub struct CaptureCoordinator {
     history_update_tx: Option<std::sync::mpsc::Sender<HistoryUpdate>>,
     /// See [`Scrubs`].
     scrubs: Arc<Scrubs>,
+    /// See [`Recognition`].
+    recognitions: Arc<Mutex<Vec<Weak<Recognition>>>>,
+}
+
+/// One recognition in progress, shared by everyone who asks for the same
+/// pixels while it runs: Quick Copy Text and History both recognize a new
+/// capture, and Copy Text may ask before the Text panel is done. Only the
+/// callers own it, so pixels and text go with the last of them and nothing
+/// is remembered. It is the engine's raw result: each caller masks what
+/// its own redactions hide.
+struct Recognition {
+    request: OCRRequest,
+    result: tokio::sync::OnceCell<Result<TextDocument, OCRError>>,
+}
+
+impl Recognition {
+    fn answers(&self, req: &OCRRequest) -> bool {
+        let mine = &self.request;
+        mine.languages == req.languages
+            && mine.use_language_correction == req.use_language_correction
+            && (Arc::ptr_eq(&mine.image, &req.image) || mine.image == req.image)
+    }
 }
 
 /// Message for the background history writer thread.
@@ -801,6 +824,7 @@ impl CaptureCoordinator {
             history,
             history_update_tx,
             scrubs,
+            recognitions: Arc::default(),
         }
     }
 
@@ -844,11 +868,34 @@ impl CaptureCoordinator {
     /// OCR for the editor's Text panel: lines in reading order, with
     /// base-pixel boxes when the engine reports positions (Apple Vision
     /// today), plus the layout-aware text Copy Text has always produced.
-    pub async fn recognise_document(
-        &self,
-        req: OCRRequest,
-    ) -> Result<readshot_core::text_lines::TextDocument, OCRError> {
-        use readshot_core::text_lines::TextDocument;
+    pub async fn recognise_document(&self, req: OCRRequest) -> Result<TextDocument, OCRError> {
+        let job = self.join_recognition(req);
+        // If the caller running it goes away, the next one starts it again.
+        job.result
+            .get_or_init(|| self.run_recognition(job.request.clone()))
+            .await
+            .clone()
+    }
+
+    /// The running recognition of the same request, or a new one.
+    fn join_recognition(&self, request: OCRRequest) -> Arc<Recognition> {
+        let mut running = lock(&self.recognitions);
+        running.retain(|r| r.strong_count() > 0);
+        let same = running
+            .iter()
+            .filter_map(Weak::upgrade)
+            .find(|r| r.answers(&request));
+        same.unwrap_or_else(|| {
+            let job = Arc::new(Recognition {
+                request,
+                result: tokio::sync::OnceCell::new(),
+            });
+            running.push(Arc::downgrade(&job));
+            job
+        })
+    }
+
+    async fn run_recognition(&self, req: OCRRequest) -> Result<TextDocument, OCRError> {
         let (w, h) = (req.image.width(), req.image.height());
         let result = self.ocr.recognise(req).await?;
         Ok(if result.lines.is_empty() {
@@ -1694,6 +1741,110 @@ mod tests {
         let texts: Vec<&str> = doc.lines.iter().map(|l| l.text.as_str()).collect();
         assert_eq!(texts, ["one", "two"]);
         assert_eq!(doc.layout_text, "one\n\ntwo");
+    }
+
+    /// Counts its recognitions; each takes a moment, so callers overlap.
+    #[derive(Default)]
+    struct SlowOcr {
+        runs: std::sync::atomic::AtomicUsize,
+        fail: bool,
+    }
+
+    #[async_trait::async_trait]
+    impl OCREngine for SlowOcr {
+        fn supported_languages(&self) -> Vec<String> {
+            Vec::new()
+        }
+
+        async fn recognise(&self, _: OCRRequest) -> Result<readshot_ocr::OCRResult, OCRError> {
+            use std::sync::atomic::Ordering;
+            let run = self.runs.fetch_add(1, Ordering::SeqCst) + 1;
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            if self.fail {
+                return Err(OCRError::Backend(format!("run {run}")));
+            }
+            Ok(readshot_ocr::OCRResult {
+                text: format!("run {run}"),
+                average_confidence: 0.0,
+                lines: Vec::new(),
+            })
+        }
+    }
+
+    fn slow_coordinator(fail: bool) -> (CaptureCoordinator, impl Fn() -> usize) {
+        let ocr = Arc::new(SlowOcr {
+            fail,
+            ..SlowOcr::default()
+        });
+        let coord = CaptureCoordinator::new(
+            Arc::new(FakeCapturer::new()),
+            ocr.clone(),
+            Arc::new(FakePermissions::granted()),
+            None,
+        );
+        (coord, move || {
+            ocr.runs.load(std::sync::atomic::Ordering::SeqCst)
+        })
+    }
+
+    /// Quick Copy Text and History ask for the same capture at once: the
+    /// engine runs once for both, also when it fails.
+    #[tokio::test]
+    async fn the_same_pixels_asked_for_at_once_are_recognized_once() {
+        let (coord, runs) = slow_coordinator(false);
+        let (a, b) = tokio::join!(coord.recognise(request(4, 4)), async {
+            coord.clone().recognise(request(4, 4)).await
+        });
+        assert_eq!((a.unwrap(), b.unwrap()), ("run 1".into(), "run 1".into()));
+        assert_eq!(runs(), 1);
+
+        let (coord, runs) = slow_coordinator(true);
+        let (a, b) = tokio::join!(
+            coord.recognise(request(4, 4)),
+            coord.recognise(request(4, 4))
+        );
+        assert!(a.is_err() && b.is_err());
+        assert_eq!(runs(), 1);
+    }
+
+    /// Nothing is shared between different pixels, sizes or languages, and
+    /// nothing is kept once a recognition is over.
+    #[tokio::test]
+    async fn only_a_running_recognition_of_the_same_request_is_shared() {
+        let (coord, runs) = slow_coordinator(false);
+        let mut other_pixel = request(4, 4);
+        Arc::make_mut(&mut other_pixel.image).put_pixel(3, 3, image::Rgba([1, 0, 0, 0]));
+        let mut other_language = request(4, 4);
+        other_language.languages = vec!["fr".into()];
+        let _ = tokio::join!(
+            coord.recognise(request(4, 4)),
+            coord.recognise(other_pixel),
+            coord.recognise(other_language),
+            coord.recognise(request(2, 8)),
+        );
+        assert_eq!(runs(), 4);
+        coord.recognise(request(4, 4)).await.unwrap();
+        assert_eq!(runs(), 5);
+        assert!(lock(&coord.recognitions)
+            .iter()
+            .all(|r| r.strong_count() == 0));
+    }
+
+    /// The caller that runs the engine is dropped (its window closed): the
+    /// one waiting on it still gets the text.
+    #[tokio::test]
+    async fn a_dropped_caller_does_not_strand_the_others() {
+        let (coord, runs) = slow_coordinator(false);
+        let first = {
+            let coord = coord.clone();
+            tokio::spawn(async move { coord.recognise(request(4, 4)).await })
+        };
+        while runs() == 0 {
+            tokio::task::yield_now().await;
+        }
+        let second = coord.recognise(request(4, 4));
+        let (text, ()) = tokio::join!(second, async { first.abort() });
+        assert_eq!(text.unwrap(), "run 2");
     }
 
     fn tagged(id: readshot_core::Uuid, tag: &str) -> CaptureRecord {

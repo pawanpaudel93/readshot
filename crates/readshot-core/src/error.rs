@@ -64,7 +64,7 @@ pub enum CaptureError {
 /// non-error semantic outcome that still uses this enum — callers that want
 /// to treat empty results as success (the MCP server does) match the variant
 /// before propagating.
-#[derive(Debug, Error)]
+#[derive(Clone, Debug, Error)]
 pub enum OCRError {
     /// The engine ran successfully but found no recognisable text. Editor
     /// surfaces this as a "No text recognized" toast; the MCP server
