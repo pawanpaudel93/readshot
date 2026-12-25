@@ -1599,12 +1599,13 @@ impl HistoryStore for FsHistoryStore {
                 for file in files.flatten() {
                     let name = file.file_name();
                     let name = name.to_string_lossy();
-                    let staging = is_leftover_write(&name);
-                    let stale = file
-                        .metadata()
-                        .and_then(|m| m.modified())
-                        .is_ok_and(|t| t < cutoff);
-                    if staging && stale {
+                    // The name first: only a leftover's age is looked up.
+                    let stale = is_leftover_write(&name)
+                        && file
+                            .metadata()
+                            .and_then(|m| m.modified())
+                            .is_ok_and(|t| t < cutoff);
+                    if stale {
                         let _ = fs::remove_file(file.path());
                     }
                 }
