@@ -12,14 +12,18 @@
 // -ocr (AGENTS.md, "Things to avoid").
 #![forbid(unsafe_code)]
 
+use std::future::{poll_fn, Future};
 use std::sync::Arc;
+use std::task::Poll;
 
 use readshot_capture::default_capturer;
 use readshot_core::{FsHistoryStore, HistoryStore};
 use readshot_mcp::McpServer;
 use readshot_ocr::default_engine;
 use serde_json::json;
-use tokio::io::{AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::sync::Mutex;
+use tokio::task::JoinSet;
 
 #[tokio::main]
 async fn main() -> std::io::Result<()> {
@@ -216,18 +220,48 @@ where
     }
 }
 
-async fn serve_stdio(server: McpServer) -> std::io::Result<()> {
-    let mut reader = BufReader::new(tokio::io::stdin());
-    let mut stdout = tokio::io::stdout();
+/// Requests in progress before the server stops reading more. Bounds the
+/// lines held in memory; a normal client never has this many open.
+const MAX_PENDING: usize = 16;
 
+async fn serve_stdio(server: McpServer) -> std::io::Result<()> {
     tracing::info!(
         target: readshot_core::log::cat::MCP,
         "readshot-mcp {version} ready on stdio",
         version = env!("CARGO_PKG_VERSION"),
     );
+    serve(
+        server,
+        BufReader::new(tokio::io::stdin()),
+        tokio::io::stdout(),
+    )
+    .await
+}
 
+/// Answers every request line of `reader` on `writer` until it ends. A
+/// request that needs no waiting (`ping`, `tools/list`, History, a bad
+/// argument) is answered at once, in order. One that waits for the screen
+/// or the text recognition goes on in a task of its own, so those after it
+/// are not held up; clients match replies by `id` (JSON-RPC 2.0), not by
+/// order. At the end of the input, requests still running are finished and
+/// answered.
+async fn serve<R, W>(server: McpServer, mut reader: R, writer: W) -> std::io::Result<()>
+where
+    R: AsyncRead + Unpin,
+    W: AsyncWrite + Unpin + Send + 'static,
+{
+    let writer = Arc::new(Mutex::new(writer));
+    let mut pending: JoinSet<std::io::Result<()>> = JoinSet::new();
     let mut buf: Vec<u8> = Vec::new();
     loop {
+        while let Some(done) = pending.try_join_next() {
+            done??;
+        }
+        if pending.len() >= MAX_PENDING {
+            if let Some(done) = pending.join_next().await {
+                done??;
+            }
+        }
         match read_line_capped(&mut reader, &mut buf, MAX_LINE_BYTES).await? {
             LineRead::Eof => break,
             LineRead::Overflow => {
@@ -237,22 +271,40 @@ async fn serve_stdio(server: McpServer) -> std::io::Result<()> {
                 );
                 // Reply with a JSON-RPC parse error but keep serving.
                 let reply = r#"{"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"Parse error: request line exceeds maximum size"}}"#;
-                stdout.write_all(reply.as_bytes()).await?;
-                stdout.write_all(b"\n").await?;
-                stdout.flush().await?;
+                write_reply(&writer, reply).await?;
             }
             LineRead::Line => {
-                let line = String::from_utf8_lossy(&buf);
-                if let Some(reply) = server.handle(&line).await {
-                    stdout.write_all(reply.as_bytes()).await?;
-                    stdout.write_all(b"\n").await?;
-                    stdout.flush().await?;
+                let line = String::from_utf8_lossy(&buf).into_owned();
+                let server = server.clone();
+                let mut answer = Box::pin(async move { server.handle(&line).await });
+                match poll_fn(|cx| Poll::Ready(answer.as_mut().poll(cx))).await {
+                    Poll::Ready(Some(reply)) => write_reply(&writer, &reply).await?,
+                    Poll::Ready(None) => {}
+                    Poll::Pending => {
+                        let writer = Arc::clone(&writer);
+                        pending.spawn(async move {
+                            match answer.await {
+                                Some(reply) => write_reply(&writer, &reply).await,
+                                None => Ok(()),
+                            }
+                        });
+                    }
                 }
             }
         }
     }
-
+    while let Some(done) = pending.join_next().await {
+        done??;
+    }
     Ok(())
+}
+
+/// One reply and its newline, never mixed with another task's.
+async fn write_reply<W: AsyncWrite + Unpin>(writer: &Mutex<W>, reply: &str) -> std::io::Result<()> {
+    let mut out = writer.lock().await;
+    out.write_all(reply.as_bytes()).await?;
+    out.write_all(b"\n").await?;
+    out.flush().await
 }
 
 fn default_history_root() -> Option<std::path::PathBuf> {
@@ -263,7 +315,97 @@ fn default_history_root() -> Option<std::path::PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tokio::io::BufReader;
+    use readshot_capture::fake::FakeCapturer;
+    use readshot_core::error::OCRError;
+    use readshot_ocr::{OCREngine, OCRRequest, OCRResult};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tokio::io::{AsyncBufReadExt, BufReader};
+    use tokio::sync::Semaphore;
+
+    /// Recognizes only when the test lets it, and counts how many
+    /// recognitions run at once.
+    struct GatedOcr {
+        gate: Semaphore,
+        running: AtomicUsize,
+        most: AtomicUsize,
+    }
+
+    impl OCREngine for GatedOcr {
+        fn supported_languages(&self) -> Vec<String> {
+            Vec::new()
+        }
+
+        fn recognise<'s, 'f>(
+            &'s self,
+            _: OCRRequest,
+        ) -> std::pin::Pin<Box<dyn Future<Output = Result<OCRResult, OCRError>> + Send + 'f>>
+        where
+            's: 'f,
+            Self: 'f,
+        {
+            Box::pin(async move {
+                let now = self.running.fetch_add(1, Ordering::SeqCst) + 1;
+                self.most.fetch_max(now, Ordering::SeqCst);
+                self.gate.acquire().await.unwrap().forget();
+                self.running.fetch_sub(1, Ordering::SeqCst);
+                Ok(OCRResult {
+                    text: "slow".into(),
+                    average_confidence: 0.0,
+                    lines: Vec::new(),
+                })
+            })
+        }
+    }
+
+    /// Requests sent after text recognitions are answered while those still
+    /// run (one at a time), and the recognitions are answered even though
+    /// the input has ended by then.
+    #[tokio::test]
+    async fn fast_requests_do_not_wait_behind_a_recognition() {
+        let ocr = Arc::new(GatedOcr {
+            gate: Semaphore::new(0),
+            running: AtomicUsize::new(0),
+            most: AtomicUsize::new(0),
+        });
+        let server = McpServer::new(Arc::new(FakeCapturer::new()), ocr.clone());
+        let call = |id: u32, tool: &str| {
+            json!({"jsonrpc":"2.0","id":id,"method":"tools/call","params":{"name":tool}})
+                .to_string()
+        };
+        let input = [
+            call(1, "capture_text"),
+            call(2, "capture_region_and_text"),
+            json!({"jsonrpc":"2.0","id":3,"method":"ping"}).to_string(),
+            call(4, "list_displays"),
+            call(5, "capture_region"),
+        ]
+        .join("\n");
+        let (out, replies) = tokio::io::duplex(1 << 20);
+        let serving =
+            tokio::spawn(async move { serve(server, BufReader::new(input.as_bytes()), out).await });
+        let mut replies = BufReader::new(replies).lines();
+        let mut next_id = async || {
+            let line =
+                tokio::time::timeout(std::time::Duration::from_secs(10), replies.next_line())
+                    .await
+                    .expect("a reply while the recognitions run")
+                    .unwrap()
+                    .expect("an open stream");
+            let reply: serde_json::Value = serde_json::from_str(&line).unwrap();
+            assert!(reply["result"]["isError"] != json!(true), "{line}");
+            reply["id"].as_u64().unwrap()
+        };
+        let mut fast = [next_id().await, next_id().await, next_id().await];
+        fast.sort_unstable();
+        assert_eq!(fast, [3, 4, 5]);
+
+        ocr.gate.add_permits(2);
+        let mut slow = [next_id().await, next_id().await];
+        slow.sort_unstable();
+        assert_eq!(slow, [1, 2]);
+        serving.await.unwrap().unwrap();
+        assert_eq!(ocr.most.load(Ordering::SeqCst), 1);
+    }
 
     #[tokio::test]
     async fn reads_consecutive_lines_then_eof() {
