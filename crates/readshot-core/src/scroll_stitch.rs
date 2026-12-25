@@ -31,6 +31,7 @@
 //! `RgbaImage` out; tests are the source of truth for behavior.
 
 use std::ops::Range;
+use std::sync::OnceLock;
 
 use image::RgbaImage;
 
@@ -487,9 +488,22 @@ impl StripSearch<'_> {
         // None is near-exact. The median is at least `ratio × best` when at
         // most half of the costs are below that, so a cost that reaches it
         // (or `ratio ×` the best so far, which is no less) needs no exact
-        // value.
+        // value. Every candidate may have to be compared here, so it is worth
+        // packing the compared pixels first.
+        self.a.pack();
+        self.b.pack();
         let mut near = Vec::new();
-        for o in &offsets {
+        for (i, o) in offsets.iter().enumerate() {
+            // The best can't end up under the best so far or the least of
+            // those left, so once more than half cost under `ratio ×` that,
+            // nothing stands out.
+            if i % 64 == 0 && near.len() > count / 2 {
+                let floor = best.map_or(o.least, |(c, ..)| c.min(o.least));
+                let bar = floor.saturating_mul(MATCH_DISTINCT_RATIO);
+                if near.iter().filter(|c| **c < bar).count() > count / 2 {
+                    return None;
+                }
+            }
             let bar = best.map_or(u64::MAX, |(c, ..)| c.saturating_mul(MATCH_DISTINCT_RATIO));
             if o.least >= bar {
                 break;
@@ -536,6 +550,23 @@ impl StripSearch<'_> {
     /// from `y`, or `None` once it is over `limit`. RGB only: alpha from a
     /// screen capture is always opaque.
     fn cost(&self, y: u32, limit: u64) -> Option<u64> {
+        if let (Some(a), Some(b)) = (self.a.packed.get(), self.b.packed.get()) {
+            let row_bytes = self.a.packed_row_bytes();
+            let rows = |s: &SummedRows, y: u32| {
+                let end = (y + self.height).min(s.image.height());
+                (y - s.first) as usize * row_bytes..(end - s.first) as usize * row_bytes
+            };
+            let a = a[rows(self.a, self.top)].chunks_exact(row_bytes);
+            let b = b[rows(self.b, y)].chunks_exact(row_bytes);
+            let mut sum = 0u64;
+            for (a, b) in a.zip(b).step_by(self.stride_y.max(1) as usize) {
+                sum += u64::from(row_difference(a, b, 1));
+                if sum > limit {
+                    return None;
+                }
+            }
+            return Some(sum);
+        }
         self.strided_cost(y, (self.a.stride, self.stride_y), limit)
     }
 
@@ -602,6 +633,8 @@ pub struct SummedRows<'a> {
     /// The first row with sums.
     first: u32,
     sums: Vec<[u32; ROW_PARTS]>,
+    /// The compared pixels of those rows side by side ([`Self::pack`]).
+    packed: OnceLock<Vec<u8>>,
 }
 
 impl<'a> SummedRows<'a> {
@@ -633,7 +666,36 @@ impl<'a> SummedRows<'a> {
             stride,
             first: rows.start,
             sums,
+            packed: OnceLock::new(),
         }
+    }
+
+    fn packed_row_bytes(&self) -> usize {
+        self.image.width().div_ceil(self.stride) as usize * 4
+    }
+
+    /// Copy the compared pixels together, so comparing a row reads only
+    /// those. Pays off once a search has to compare most candidates.
+    fn pack(&self) {
+        let (from, to) = (self.image.width() as usize * 4, self.packed_row_bytes());
+        if self.stride == 1 || to == 0 {
+            return;
+        }
+        self.packed.get_or_init(|| {
+            let mut packed = vec![0u8; self.sums.len() * to];
+            let pixels = &self.image.as_raw()[self.first as usize * from..];
+            let count = self.image.width() as usize * self.sums.len();
+            for_row_bands(&mut packed, to, count, |first, band| {
+                let rows = pixels[first * from..].chunks_exact(from);
+                for (packed, row) in band.chunks_exact_mut(to).zip(rows) {
+                    let row = row.chunks(self.stride as usize * 4);
+                    for (packed, pixel) in packed.as_chunks_mut::<4>().0.iter_mut().zip(row) {
+                        packed.copy_from_slice(&pixel[..4]);
+                    }
+                }
+            });
+            packed
+        });
     }
 
     fn rows(&self, from: u32, to: u32) -> &[[u32; ROW_PARTS]] {
@@ -1178,7 +1240,9 @@ mod tests {
         let mut rng = Rng::new(11);
         let (mut exact, mut distinct, mut refused) = (0, 0, 0);
         for case in 0..600u32 {
-            let (w, h) = (rng.range(1, 40), rng.range(24, 60));
+            // Some tall enough to give up on the whole search part-way.
+            let tall = if case % 10 == 0 { 220 } else { 60 };
+            let (w, h) = (rng.range(1, 40), rng.range(24, tall));
             // Few colours, so costs tie; some noise on top, so matches range
             // from perfect to none.
             let page = RgbaImage::from_fn(w, h + 30, |_, _| {
@@ -1219,5 +1283,35 @@ mod tests {
         }
         // The cases cover all three outcomes.
         assert!(exact > 50 && distinct > 50 && refused > 50);
+    }
+
+    #[test]
+    fn a_match_whose_bound_looks_worst_is_still_found() {
+        use crate::test_images::Rng;
+        // Every pixel sums the same, so wrong offsets bound at nothing; the
+        // true one is slightly off, so it is looked at last.
+        let mut rng = Rng::new(5);
+        let a = RgbaImage::from_fn(20, 200, |_, _| {
+            let mut c = [0u8, 100, 200];
+            c.rotate_left(rng.range(0, 2) as usize);
+            Rgba([c[0], c[1], c[2], 255])
+        });
+        let (top, height, at) = (180, 16, 40);
+        let mut b = RgbaImage::from_fn(20, 200, |x, y| *a.get_pixel(x, (y + 77) % 160));
+        for (x, y) in (0..20).flat_map(|x| (0..height).map(move |y| (x, y))) {
+            let p = a.get_pixel(x, top + y).0.map(|c| c.saturating_add(5));
+            b.put_pixel(x, at + y, Rgba(p));
+        }
+        for stride in [1, 2, 4] {
+            let search = StripSearch {
+                a: &SummedRows::new(&a, 0..200, stride),
+                top,
+                height,
+                b: &SummedRows::new(&b, 0..200, stride),
+                stride_y: 1,
+            };
+            let found = search.best((0..=184).rev(), Accept::Any);
+            assert_eq!(found.map(|m| (m.y, m.exact)), Some((at, false)));
+        }
     }
 }
