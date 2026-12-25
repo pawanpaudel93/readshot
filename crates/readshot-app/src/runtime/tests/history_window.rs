@@ -280,7 +280,8 @@ fn a_scrub_replaces_the_thumbnail_and_its_handle() {
     app.history_window_id = Some(readshot_gpui::window::Id::unique());
     let record = store.list().unwrap().remove(0);
     let thumb_path = history_thumbnail_path(store.root(), &record).unwrap();
-    let before = super::super::history_images::history_image_handle(&thumb_path);
+    let before = super::super::history_images::history_image([Some(thumb_path.clone()), None])
+        .expect("the file exists");
     let decode = |p: &std::path::Path| image::open(p).unwrap().to_rgba8();
     assert_eq!(
         decode(&thumb_path),
@@ -296,7 +297,8 @@ fn a_scrub_replaces_the_thumbnail_and_its_handle() {
     let record = store.list().unwrap().remove(0);
     assert!(record.redacted);
     let thumb_path = history_thumbnail_path(store.root(), &record).unwrap();
-    let after = super::super::history_images::history_image_handle(&thumb_path);
+    let after = super::super::history_images::history_image([Some(thumb_path.clone()), None])
+        .expect("the file exists");
     assert_ne!(after.id(), before.id());
     let thumb = decode(&thumb_path);
     // The email's word box (x 22.4–57.6, y 19.2–25.6) is black.

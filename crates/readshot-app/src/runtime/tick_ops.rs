@@ -26,11 +26,10 @@ pub(super) fn handle_tick_message(state: &mut App, message: TickMsg) -> Task<Mes
 
 /// `TickMsg::Hotkey`: drain the global hotkey presses.
 pub(super) fn on_hotkey_tick(state: &mut App) -> Task<Message> {
-    let receiver = GlobalHotKeyEvent::receiver();
-    let mut pressed = Vec::new();
-    while let Ok(event) = receiver.try_recv() {
-        pressed.extend(global_hotkey_action(&event, &state.hotkey_actions));
-    }
+    let pressed: Vec<_> = take_hotkey_events()
+        .iter()
+        .filter_map(|event| global_hotkey_action(event, &state.hotkey_actions))
+        .collect();
     run_hotkey_actions(state, &pressed)
 }
 

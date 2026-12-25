@@ -1345,12 +1345,13 @@ fn history_split<'a>(
     let now = chrono::Local::now();
     let mut list = column![].spacing(2).padding(SP2);
     for r in visible.iter().take(page_limit) {
-        let shown = history_thumbnail_path(root, r)
-            .filter(|p| p.exists())
-            .or_else(|| history_png_path(root, r).filter(|p| p.exists()));
-        let thumb: Element<'_, Message> = if let Some(path) = shown {
+        let shown = super::history_images::history_image([
+            history_thumbnail_path(root, r),
+            history_png_path(root, r),
+        ]);
+        let thumb: Element<'_, Message> = if let Some(handle) = shown {
             container(
-                image_widget(super::history_images::history_image_handle(&path))
+                image_widget(handle)
                     .width(Length::Fixed(HISTORY_THUMB_W - 2.0))
                     .height(Length::Fixed(HISTORY_THUMB_H - 2.0))
                     .content_fit(readshot_gpui::ContentFit::Cover)
@@ -1571,14 +1572,14 @@ fn history_selected_preview<'a>(
     use crate::icons::AppIcon;
     use readshot_gpui::widget::image as image_widget;
 
-    let shown = history_png_path(root, record)
-        .filter(|p| p.exists())
-        .or_else(|| history_thumbnail_path(root, record).filter(|p| p.exists()));
-    let preview: Element<'a, Message> = if let Some(path) = shown {
+    let shown = super::history_images::history_image([
+        history_png_path(root, record),
+        history_thumbnail_path(root, record),
+    ]);
+    let preview: Element<'a, Message> = if let Some(handle) = shown {
         // Scale the capture to fill the pane (up or down, aspect kept) as
         // `ContentFit::Contain` did, but size the image box to the fitted
         // size so the 1 px outline hugs the capture, not the letterbox.
-        let handle = super::history_images::history_image_handle(&path);
         let natural = (record.width_px as f32, record.height_px as f32);
         container(responsive(move |size| {
             let (w, h) = contain_fit(natural, (size.width - 2.0, size.height - 2.0));

@@ -295,7 +295,7 @@ pub enum EditorMsg {
     TextPanel(TextPanelMsg),
     Canvas(CanvasMessage),
     Toolbar(ToolbarMessage),
-    /// Slow tick (~1 s) that fires while the editor is open AND the
+    /// Slow tick (4 Hz) that fires while the editor is open AND the
     /// status pill is showing a dismissable message. Purely drives a
     /// re-render so the view fn can re-check the status's age
     /// (`Status::set_at`) and hide the toast once it ages out.

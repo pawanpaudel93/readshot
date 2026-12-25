@@ -28,9 +28,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
-use global_hotkey::GlobalHotKeyEvent;
 use readshot_gpui::window;
-use readshot_gpui::{Color, Element, Subscription, Task, Theme};
+use readshot_gpui::{time, Color, Element, Subscription, Task, Theme};
 
 use readshot_capture::CaptureRequest;
 use readshot_core::Preferences;
@@ -374,7 +373,8 @@ fn debug_editor_qa_annotations() -> Vec<readshot_core::Annotation> {
 use crate::app::{
     App, AppMsg, BeautifyMsg, CaptureMsg, CombineMsg, EditorMsg, FocusMsg, GlobalHotkeyAction,
     HistoryKeyboardAction, HistoryMsg, HistoryPrompt, ImageMsg, Message, PinMsg, ScrollMsg,
-    SettingsMode, SettingsMsg, TextPanelMsg, TickMsg, WelcomeMsg, WindowKind, WindowMsg,
+    SettingsMode, SettingsMsg, SettingsPane, TextPanelMsg, TickMsg, WelcomeMsg, WindowKind,
+    WindowMsg,
 };
 use crate::coordinator::CaptureCoordinator;
 use crate::permissions::default_provider;
@@ -628,16 +628,17 @@ fn background_subscriptions(state: &App, subs: &mut Vec<Subscription<Message>>) 
             .map(|a| Message::Tick(TickMsg::SystemThemeChanged(a))),
     );
     // GPUI only reports a change through an open window; poll the OS too.
-    // The handler is idempotent, so identical repeats are free.
-    // The map closure runs on the tokio executor, where `os_theme_mode`
-    // (main-thread only) would always read Dark, so emit a bare tick and
-    // read the OS appearance in `update()`.
     // Only while a system-themed window is open (see `theme_poll_needed`),
     // and only where the app can read the OS itself (`READS_OS_THEME`).
     if theme_poll_active(state) {
+        let second = Duration::from_secs(1);
+        // A poll keeps the closure it began with, so there is one per mode.
         subs.push(
-            readshot_gpui::time::every(Duration::from_secs(1))
-                .map(|_| Message::Tick(TickMsg::ThemePoll)),
+            match state.theme_mode {
+                ThemeMode::Dark => time::poll(second, || os_theme_mode() != ThemeMode::Dark),
+                ThemeMode::Light => time::poll(second, || os_theme_mode() != ThemeMode::Light),
+            }
+            .map(|()| Message::Tick(TickMsg::ThemePoll)),
         );
     }
     if state.welcome.should_show() {
@@ -645,54 +646,75 @@ fn background_subscriptions(state: &App, subs: &mut Vec<Subscription<Message>>) 
         // CPU. The TCC db is already cached in-process so each poll
         // is essentially a no-op syscall.
         subs.push(
-            readshot_gpui::time::every(Duration::from_millis(500))
+            time::every(Duration::from_millis(500))
                 .map(|_| Message::App(AppMsg::PermissionPollTick)),
         );
     }
-    // These four drains poll OS-event sources (crossbeam channels /
-    // AppKit-fed queues) that have no async wakeup, so they run on a
-    // timer for the whole app lifetime. Every tick is a GUI message,
-    // and readshot-gpui redraws *every* open window on any message — so while an
-    // editor window is open these timers repaint it at their combined
-    // rate even when nothing changed. They're kept deliberately slow:
-    // the canvas geometry cache already makes those redraws cheap (no
-    // re-tessellation), and a few hundred ms of latency on a hotkey /
-    // tray click is imperceptible, so the win is far fewer idle wake-ups
-    // rather than snappier polling.
+    // What the OS queues for Readshot outside any window. Every message
+    // has all open windows built and drawn again, so none is sent until
+    // something is waiting: an idle app stays asleep.
     if state.hotkey_manager.is_some() {
-        // 250 ms drain — `try_recv` is a non-blocking peek at the
-        // crossbeam channel `global-hotkey` writes to from its OS event
-        // handler. Latency from keypress to capture stays well under the
-        // threshold where a global hotkey feels laggy.
         subs.push(
-            readshot_gpui::time::every(Duration::from_millis(250))
-                .map(|_| Message::Tick(TickMsg::Hotkey)),
+            if state.scroll_session.is_some() {
+                // Presses close together count once, or a doubled ⇧esc
+                // would arm a discard and confirm it.
+                time::poll(Duration::from_millis(250), hotkeys_waiting)
+            } else {
+                // At once: the user is waiting for the overlay.
+                readshot_gpui::system::raised(&HOTKEY_PRESSED)
+            }
+            .map(|()| Message::Tick(TickMsg::Hotkey)),
         );
     }
     if state.tray.is_some() {
         // 250 ms is fine for tray clicks — humans can't tell the
         // difference between a 100 ms and 250 ms tray menu response.
+        let period = Duration::from_millis(250);
         subs.push(
-            readshot_gpui::time::every(Duration::from_millis(250))
-                .map(|_| Message::Tick(TickMsg::Tray)),
+            if state.notifications_off_told {
+                // Until they work again (`process_notices`).
+                time::poll(period, || {
+                    crate::tray::events_waiting() || notices_waiting() || !notifications_off()
+                })
+            } else {
+                time::poll(period, || {
+                    crate::tray::events_waiting() || notices_waiting()
+                })
+            }
+            .map(|()| Message::Tick(TickMsg::Tray)),
         );
     }
-    {
-        // macOS delivers URL + reopen AppleEvents to AppKit callbacks
-        // while the app is already running; on Windows and Linux a
-        // second launch leaves a request file (`single_instance`), read
-        // on the reopen tick. Either way they are queued, and these
-        // ticks drain them back into readshot-gpui. Both are rare, external,
-        // user-initiated events, so a slower poll costs nothing.
+    if state.history_window_id.is_some() {
         subs.push(
-            readshot_gpui::time::every(Duration::from_millis(500))
-                .map(|_| Message::Tick(TickMsg::Url)),
-        );
-        subs.push(
-            readshot_gpui::time::every(Duration::from_millis(500))
-                .map(|_| Message::Tick(TickMsg::AppReopen)),
+            time::poll(
+                Duration::from_millis(250),
+                history_images::history_view_is_stale,
+            )
+            .map(|()| Message::NoOp),
         );
     }
+    if state.settings_window_id.is_some() && state.settings_pane == SettingsPane::Files {
+        // The example filename holds the time, to the second.
+        subs.push(time::every(Duration::from_millis(500)).map(|_| Message::NoOp));
+    }
+    // macOS delivers URL + reopen AppleEvents to AppKit callbacks while the
+    // app is already running; on Windows and Linux a second launch leaves a
+    // request file (`single_instance`), read on the reopen tick. Either way
+    // they are queued, and these ticks drain them. Both are rare, external,
+    // user-initiated events, so a slower poll costs nothing.
+    let period = Duration::from_millis(500);
+    subs.push(
+        time::poll(period, || {
+            crate::url_events::actions_waiting() || notices_waiting()
+        })
+        .map(|()| Message::Tick(TickMsg::Url)),
+    );
+    subs.push(
+        time::poll(period, || {
+            crate::app_events::reopen_waiting() || crate::single_instance::requests_waiting()
+        })
+        .map(|()| Message::Tick(TickMsg::AppReopen)),
+    );
 }
 
 /// The scrolling capture's frame loop and Esc keys, and the Shift
@@ -704,7 +726,7 @@ fn capture_subscriptions(state: &App, subs: &mut Vec<Subscription<Message>>) {
         // (the tick handler bails out if a capture is still in
         // flight) so a slow backend can't pile up requests.
         subs.push(
-            readshot_gpui::time::every(Duration::from_millis(SCROLL_FRAME_INTERVAL_MS))
+            time::every(Duration::from_millis(SCROLL_FRAME_INTERVAL_MS))
                 .map(|_| Message::Scroll(ScrollMsg::Tick)),
         );
         // Esc anywhere ends the session (same as the Stop button);
@@ -764,8 +786,7 @@ fn editor_subscriptions(state: &App, subs: &mut Vec<Subscription<Message>>) {
         // Only runs while there's actually something to dismiss so
         // the editor doesn't burn CPU on idle windows.
         subs.push(
-            readshot_gpui::time::every(Duration::from_millis(1000))
-                .map(|_| Message::Editor(EditorMsg::StatusTick)),
+            time::every(Duration::from_millis(250)).map(|_| Message::Editor(EditorMsg::StatusTick)),
         );
     }
     if !state.reduce_motion
@@ -782,7 +803,7 @@ fn editor_subscriptions(state: &App, subs: &mut Vec<Subscription<Message>>) {
         // Pulses the recognizing skeleton. Never under Reduce Motion,
         // where the skeleton is static.
         subs.push(
-            readshot_gpui::time::every(Duration::from_millis(80))
+            time::every(Duration::from_millis(80))
                 .map(|_| Message::Window(WindowMsg::EditorPanelTick)),
         );
     }

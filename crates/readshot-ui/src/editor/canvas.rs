@@ -801,8 +801,7 @@ impl canvas::Program<CanvasMessage> for EditorCanvas {
         cursor: Cursor,
     ) -> Vec<Geometry> {
         // Cache the tessellated geometry. readshot-gpui redraws every window on
-        // each background tick (hotkey/tray/url drains); without this
-        // the annotation set would re-tessellate ~20×/sec while idle.
+        // each message, also those that change nothing here.
         // The cache auto-invalidates on size change; the editor session
         // clears it on any editor message, so live drags still update.
         let geometry = self.cache.draw(bounds.size(), |frame| {

@@ -37,16 +37,18 @@ pub use geometry::{
     Padding, Pixels, Point, Radians, Radius, Rectangle, Shadow, Size, Vector,
 };
 pub use host::{daemon, exit, Daemon, Error, Result};
-pub use subscription::Subscription;
+pub use subscription::{Signal, Subscription};
 pub use task::Task;
 pub use theme::Theme;
 
 pub mod time {
-    pub use crate::subscription::every;
+    pub use crate::subscription::{every, poll};
 }
 
 /// The appearance the OS is set to.
 pub mod system {
+    pub use crate::subscription::raised;
+
     use crate::host::HostRequest;
     use crate::subscription::{listen, HostEvent, Subscription};
     use crate::task::{ask, Task};

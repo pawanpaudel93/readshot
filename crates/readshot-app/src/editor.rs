@@ -913,7 +913,7 @@ impl Status {
     }
 }
 
-/// Whether the 1 Hz status tick has work: a status that can still
+/// Whether the status tick has work: a status that can still
 /// auto-dismiss. Errors, warnings, an armed Discard and a live key
 /// guide stay, so they need no tick.
 pub fn status_tick_needed(ed: &EditorSession) -> bool {
@@ -1182,9 +1182,8 @@ pub struct EditorSession {
     pub press_remap: Option<PressRemap>,
     /// Tessellated-geometry cache for the annotation canvas. Shared
     /// (cheap-clone `Rc`) into the freshly-built `EditorCanvas` program
-    /// each `view()`. Background polling subscriptions (hotkey / tray /
-    /// url drains) force readshot-gpui to redraw every window on each tick; with
-    /// this cache those idle redraws reuse the previous geometry instead
+    /// each `view()`. A message for any window redraws them all; with
+    /// this cache those redraws reuse the previous geometry instead
     /// of re-tessellating every annotation. The runtime clears it on
     /// editor messages (which is the only path that changes what the
     /// canvas paints), so live drags still re-render.

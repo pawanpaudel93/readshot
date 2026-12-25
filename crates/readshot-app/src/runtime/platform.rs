@@ -597,6 +597,11 @@ pub(crate) fn take_undelivered_notices() -> Vec<UndeliveredNotice> {
     })
 }
 
+/// Whether [`take_undelivered_notices`] would return any.
+pub(crate) fn notices_waiting() -> bool {
+    with_undelivered(|queue| queue.lock().is_ok_and(|queue| !queue.is_empty()))
+}
+
 /// Whether a notification has been refused because Readshot's
 /// notifications are off (this run).
 pub(crate) fn notifications_off() -> bool {
