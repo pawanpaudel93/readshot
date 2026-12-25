@@ -1694,6 +1694,12 @@ impl HistoryStore for FsHistoryStore {
             }
         };
 
+        // Nothing to drop (every save under Unlimited, most under the
+        // others): the index on disk is already right.
+        if kept.len() == index.records.len() {
+            return Ok(());
+        }
+
         // Anything not in `kept` is removed from disk. ID-based filtering
         // tolerates duplicate `captured_at` values.
         let kept_ids: std::collections::HashSet<Uuid> = kept.iter().map(|e| e.id).collect();
