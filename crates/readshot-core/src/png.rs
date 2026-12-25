@@ -128,7 +128,12 @@ fn unfiltered_is_smaller(pixels: &Pixels<'_>) -> ImageResult<bool> {
 }
 
 fn is_opaque(img: &RgbaImage) -> bool {
-    img.pixels().all(|pixel| pixel.0[3] == u8::MAX)
+    // A block's alphas are combined without a branch per pixel, which the
+    // compiler turns into vector code.
+    img.as_raw().chunks(4096).all(|block| {
+        let alphas = block.as_chunks::<4>().0.iter().map(|p| p[3]);
+        alphas.fold(u8::MAX, |all, a| all & a) == u8::MAX
+    })
 }
 
 #[cfg(test)]
