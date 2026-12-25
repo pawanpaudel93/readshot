@@ -2189,6 +2189,38 @@ fn remove_if_exists(path: &Path) -> Result<(), HistoryError> {
     }
 }
 
+/// `text.to_lowercase()`, several times faster for what captures hold:
+/// mostly ASCII with a few other characters (a dash, a curly quote, an
+/// accent). std walks the text character by character from the first of
+/// those on; here the ASCII runs between them stay on the quick path.
+fn lowercase(text: &str) -> String {
+    // The one letter whose lowercase depends on its neighbours (ς or σ).
+    if text.contains('Σ') {
+        return text.to_lowercase();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while !rest.is_empty() {
+        let ascii: usize = rest
+            .as_bytes()
+            .chunks(32)
+            .take_while(|chunk| chunk.is_ascii())
+            .map(<[u8]>::len)
+            .sum();
+        let tail = &rest.as_bytes()[ascii..];
+        let run = ascii + tail.iter().take_while(|b| b.is_ascii()).count();
+        let start = out.len();
+        out.push_str(&rest[..run]);
+        out[start..].make_ascii_lowercase();
+        let mut others = rest[run..].chars();
+        if let Some(c) = others.next() {
+            out.extend(c.to_lowercase());
+        }
+        rest = others.as_str();
+    }
+    out
+}
+
 /// True when `record` matches the lowercase search query `q`. Tries
 /// the OCR text, the display id, the pixel dimensions, and the
 /// timestamp formatted in the local zone — the latter lets users
@@ -2200,7 +2232,7 @@ fn remove_if_exists(path: &Path) -> Result<(), HistoryError> {
 /// OCR text and a UTC-formatted timestamp).
 pub fn record_matches_query(record: &CaptureRecord, q: &str) -> bool {
     if let Some(ocr) = record.ocr_text.as_deref() {
-        if ocr.to_lowercase().contains(q) {
+        if lowercase(ocr).contains(q) {
             return true;
         }
     }
@@ -2654,36 +2686,17 @@ mod tests {
     }
 
     #[test]
-    fn retention_last50_drops_excess_oldest() {
-        let (_dir, s) = store();
-        for i in 0..55 {
-            let t = Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, i as u32).unwrap();
-            s.save(&record_at(t), &fake_png()).unwrap();
+    fn lowercase_is_the_standard_one_for_every_character() {
+        // Each character alone among ASCII, at every offset in a chunk.
+        let mut text = String::new();
+        for (i, c) in ('\0'..=char::MAX).filter(|c| *c != 'Σ').enumerate() {
+            text.push(c);
+            text.push_str(&"The QUICK, brown FOX jumped over 42 dogs"[..i % 41]);
         }
-        s.apply_retention(HistoryRetention::Last50, Utc::now())
-            .unwrap();
-        let list = s.list().unwrap();
-        assert_eq!(list.len(), 50);
-        // Newest 50 are kept — oldest captured_at in the kept set must be
-        // strictly later than the dropped 5.
-        let oldest_kept = list.iter().map(|r| r.captured_at).min().unwrap();
-        let expected_threshold = Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 5).unwrap();
-        assert!(oldest_kept >= expected_threshold);
-    }
-
-    #[test]
-    fn retention_last30days_drops_old_keeps_recent() {
-        let (_dir, s) = store();
-        let now = Utc::now();
-        let old = now - Duration::days(60);
-        let recent = now - Duration::days(5);
-        s.save(&record_at(old), &fake_png()).unwrap();
-        s.save(&record_at(recent), &fake_png()).unwrap();
-        s.apply_retention(HistoryRetention::Last30Days, now)
-            .unwrap();
-        let list = s.list().unwrap();
-        assert_eq!(list.len(), 1);
-        assert_eq!(list[0].captured_at, recent);
+        assert!(lowercase(&text) == text.to_lowercase());
+        for text in ["", "A", "É", "ABC", "ΣΟΦΟΣ ΟΔΟΣ.", "Aİ", "日本語 OCR", "ÀB"] {
+            assert_eq!(lowercase(text), text.to_lowercase());
+        }
     }
 
     /// Enough records to be read on several threads, some of which must not
@@ -2770,6 +2783,39 @@ mod tests {
             let json = fs::read_to_string(s.root().join(FsHistoryStore::json_path(r))).unwrap();
             assert!(!json.contains("Secret"));
         }
+    }
+
+    #[test]
+    fn retention_last50_drops_excess_oldest() {
+        let (_dir, s) = store();
+        for i in 0..55 {
+            let t = Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, i as u32).unwrap();
+            s.save(&record_at(t), &fake_png()).unwrap();
+        }
+        s.apply_retention(HistoryRetention::Last50, Utc::now())
+            .unwrap();
+        let list = s.list().unwrap();
+        assert_eq!(list.len(), 50);
+        // Newest 50 are kept — oldest captured_at in the kept set must be
+        // strictly later than the dropped 5.
+        let oldest_kept = list.iter().map(|r| r.captured_at).min().unwrap();
+        let expected_threshold = Utc.with_ymd_and_hms(2020, 1, 1, 0, 0, 5).unwrap();
+        assert!(oldest_kept >= expected_threshold);
+    }
+
+    #[test]
+    fn retention_last30days_drops_old_keeps_recent() {
+        let (_dir, s) = store();
+        let now = Utc::now();
+        let old = now - Duration::days(60);
+        let recent = now - Duration::days(5);
+        s.save(&record_at(old), &fake_png()).unwrap();
+        s.save(&record_at(recent), &fake_png()).unwrap();
+        s.apply_retention(HistoryRetention::Last30Days, now)
+            .unwrap();
+        let list = s.list().unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].captured_at, recent);
     }
 
     #[test]
