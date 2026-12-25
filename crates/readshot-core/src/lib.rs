@@ -30,6 +30,7 @@ pub mod ocr_layout;
 pub mod ocr_text;
 pub(crate) mod par;
 pub mod png;
+mod png_strips;
 pub mod preferences;
 pub mod redact;
 pub mod render;

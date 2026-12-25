@@ -5450,6 +5450,7 @@ version = "0.9.0"
 dependencies = [
  "ab_glyph",
  "chrono",
+ "flate2",
  "image",
  "insta",
  "readshot-test-fixtures",

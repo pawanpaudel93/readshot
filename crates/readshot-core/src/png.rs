@@ -2,32 +2,21 @@
 //!
 //! Screenshots are usually fully opaque. Encoding those bytes as RGB
 //! instead of RGBA keeps output lossless while avoiding a redundant
-//! alpha channel. [`encode`] picks the row filter that suits the picture:
-//! flat UI and text compress best unfiltered (repeats stay repeats),
-//! photos and gradients with adaptive filtering.
+//! alpha channel. [`encode`] makes the files people keep: small, and
+//! compressed on a few threads (`png_strips`).
 
-use std::borrow::Cow;
 use std::io::Write;
 use std::path::Path;
 
 use image::codecs::png::{CompressionType, FilterType, PngEncoder};
 use image::{ColorType, ImageEncoder, ImageResult, RgbaImage};
 
-/// Deflate levels per filter choice. Unfiltered UI content gains next to
-/// nothing past 6; filtered (photographic) content still does at 7, and
-/// past that a level costs far more time than the 1-2 % it saves.
-const LEVEL_UNFILTERED: u8 = 6;
-const LEVEL_ADAPTIVE: u8 = 7;
-const LEVEL_SAMPLE: u8 = 2;
-
 pub fn encode(img: &RgbaImage) -> ImageResult<Vec<u8>> {
-    let pixels = Pixels::of(img);
-    let (filter, level) = if unfiltered_is_smaller(&pixels)? {
-        (FilterType::NoFilter, LEVEL_UNFILTERED)
-    } else {
-        (FilterType::Adaptive, LEVEL_ADAPTIVE)
-    };
-    encode_with(&pixels, CompressionType::Level(level), filter)
+    if img.width() == 0 || img.height() == 0 {
+        // For the encoder's own error: a PNG can't be empty.
+        return encode_fast(img);
+    }
+    Ok(crate::png_strips::encode(img, is_opaque(img))?)
 }
 
 /// Fast-compression encode for in-memory handoffs (e.g. feeding the
@@ -35,11 +24,20 @@ pub fn encode(img: &RgbaImage) -> ImageResult<Vec<u8>> {
 /// immediately and never hits disk: compression ratio is irrelevant
 /// there, while the encode CPU sits directly on hotkey latency.
 pub fn encode_fast(img: &RgbaImage) -> ImageResult<Vec<u8>> {
-    encode_with(
-        &Pixels::of(img),
-        CompressionType::Fast,
-        FilterType::Adaptive,
-    )
+    let (width, height) = img.dimensions();
+    let mut out = Vec::with_capacity(width as usize * height as usize * 4);
+    let encoder =
+        PngEncoder::new_with_quality(&mut out, CompressionType::Fast, FilterType::Adaptive);
+    if is_opaque(img) {
+        let mut rgb = Vec::with_capacity(width as usize * height as usize * 3);
+        for pixel in img.pixels() {
+            rgb.extend_from_slice(&pixel.0[..3]);
+        }
+        encoder.write_image(&rgb, width, height, ColorType::Rgb8.into())?;
+    } else {
+        encoder.write_image(img.as_raw(), width, height, ColorType::Rgba8.into())?;
+    }
+    Ok(out)
 }
 
 pub fn write<W: Write>(img: &RgbaImage, mut writer: W) -> ImageResult<()> {
@@ -50,81 +48,6 @@ pub fn write<W: Write>(img: &RgbaImage, mut writer: W) -> ImageResult<()> {
 pub fn save(img: &RgbaImage, path: &Path) -> ImageResult<()> {
     std::fs::write(path, encode(img)?)?;
     Ok(())
-}
-
-/// The bytes a PNG stores for an image: RGB when it is opaque, else RGBA.
-struct Pixels<'a> {
-    bytes: Cow<'a, [u8]>,
-    width: u32,
-    height: u32,
-    color: ColorType,
-}
-
-impl<'a> Pixels<'a> {
-    fn of(img: &'a RgbaImage) -> Self {
-        let (bytes, color) = if is_opaque(img) {
-            let mut rgb = Vec::with_capacity(img.width() as usize * img.height() as usize * 3);
-            for pixel in img.pixels() {
-                rgb.extend_from_slice(&pixel.0[..3]);
-            }
-            (Cow::Owned(rgb), ColorType::Rgb8)
-        } else {
-            (Cow::Borrowed(img.as_raw().as_slice()), ColorType::Rgba8)
-        };
-        Self {
-            bytes,
-            width: img.width(),
-            height: img.height(),
-            color,
-        }
-    }
-
-    /// `rows` rows from row `top` on, as an image of their own.
-    fn band(&self, top: u32, rows: u32) -> Pixels<'_> {
-        let stride = self.width as usize * usize::from(self.color.bytes_per_pixel());
-        let start = top as usize * stride;
-        Pixels {
-            bytes: Cow::Borrowed(&self.bytes[start..start + rows as usize * stride]),
-            height: rows,
-            color: self.color,
-            width: self.width,
-        }
-    }
-}
-
-fn encode_with(
-    pixels: &Pixels<'_>,
-    compression: CompressionType,
-    filter: FilterType,
-) -> ImageResult<Vec<u8>> {
-    let mut out = Vec::with_capacity(pixels.bytes.len());
-    PngEncoder::new_with_quality(&mut out, compression, filter).write_image(
-        &pixels.bytes,
-        pixels.width,
-        pixels.height,
-        pixels.color.into(),
-    )?;
-    Ok(out)
-}
-
-/// Whether bands spread over the image come out smaller unfiltered than
-/// with adaptive filtering. A band is tall enough for lines of text to
-/// repeat in it, which is what unfiltered rows gain from.
-fn unfiltered_is_smaller(pixels: &Pixels<'_>) -> ImageResult<bool> {
-    const BANDS: u32 = 4;
-    if pixels.width == 0 || pixels.height == 0 {
-        return Ok(false);
-    }
-    let slot = pixels.height.div_ceil(BANDS);
-    let rows = (slot / 12).max(48).min(slot);
-    let (mut unfiltered, mut adaptive) = (0, 0);
-    for top in (0..pixels.height).step_by(slot as usize) {
-        let band = pixels.band(top, rows.min(pixels.height - top));
-        let sample = CompressionType::Level(LEVEL_SAMPLE);
-        unfiltered += encode_with(&band, sample, FilterType::NoFilter)?.len();
-        adaptive += encode_with(&band, sample, FilterType::Adaptive)?.len();
-    }
-    Ok(unfiltered < adaptive)
 }
 
 /// In blocks, so an image with a transparent corner is known early.
@@ -200,17 +123,19 @@ mod tests {
             Rgba([(x / 3) as u8, (y / 2) as u8, ((x + y) / 5) as u8, 255])
         });
         for (img, other_level, other_filter) in [
-            (text, LEVEL_ADAPTIVE, FilterType::Adaptive),
-            (gradient, LEVEL_UNFILTERED, FilterType::NoFilter),
+            (text, 7, FilterType::Adaptive),
+            (gradient, 6, FilterType::NoFilter),
         ] {
             let png = encode(&img).unwrap();
             assert_eq!(image::load_from_memory(&png).unwrap().to_rgba8(), img);
-            let other = encode_with(
-                &Pixels::of(&img),
+            let mut other = Vec::new();
+            img.write_with_encoder(PngEncoder::new_with_quality(
+                &mut other,
                 CompressionType::Level(other_level),
                 other_filter,
-            );
-            let other = other.unwrap().len();
+            ))
+            .unwrap();
+            let other = other.len();
             assert!(
                 png.len() < other,
                 "{} vs {other} {other_filter:?}",
