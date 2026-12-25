@@ -1860,7 +1860,9 @@ fn history_list_task(coord: CaptureCoordinator) -> Task<Message> {
 /// once the Beautify output is known to fit the document limits, so a
 /// canvas over them is refused before anything is allocated.
 pub(crate) struct EditorOutput {
-    flat: image::RgbaImage,
+    /// Shared with the display: an owned copy (a big document's takes a
+    /// tenth of a second) is only made in [`Self::render`].
+    flat: readshot_ui::editor::Flattened,
     beautify: readshot_core::beautify::BeautifySettings,
 }
 
@@ -1870,13 +1872,26 @@ impl EditorOutput {
         self.beautify.clamped().is_identity()
     }
 
+    /// The present's flattened image as it is, without Beautify (what Copy
+    /// All recognizes).
+    pub(crate) fn unframed(ed: &mut EditorSession) -> Self {
+        Self {
+            flat: ed.model.flattened(),
+            beautify: readshot_core::beautify::BeautifySettings::default(),
+        }
+    }
+
     /// Apply Beautify. Off the UI thread for Save and Copy
     /// (`render_off_thread`); the size was checked when this was made.
     pub(crate) fn render(self) -> Result<image::RgbaImage, readshot_core::document::GeometryError> {
-        if self.beautify.clamped().is_identity() {
-            return Ok(self.flat);
+        let flat = self
+            .flat
+            .to_image()
+            .expect("a flattened image is made with its own pixels");
+        if self.is_identity() {
+            return Ok(flat);
         }
-        readshot_core::beautify::render(&self.flat, &self.beautify)
+        readshot_core::beautify::render(&flat, &self.beautify)
     }
 
     /// `render` on a blocking worker: a beautified canvas near the pixel
@@ -1896,8 +1911,9 @@ pub(crate) fn editor_output(
     let beautify = ed.model.beautify();
     // The model's flattened image of the present (rendered here if it
     // has none), never a display.
-    let flat = ed.model.flatten();
-    readshot_core::beautify::checked_output_geometry(flat.width(), flat.height(), &beautify)?;
+    let flat = ed.model.flattened();
+    let (width, height) = flat.dimensions();
+    readshot_core::beautify::checked_output_geometry(width, height, &beautify)?;
     Ok(EditorOutput { flat, beautify })
 }
 

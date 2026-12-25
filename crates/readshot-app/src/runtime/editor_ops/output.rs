@@ -207,17 +207,17 @@ pub(super) fn on_copy_text_requested(state: &mut App) -> Task<Message> {
         );
     }
     ed.set_status(StatusTone::Progress, "Recognizing text…");
-    let img = ed.model.flatten();
+    let out = EditorOutput::unframed(ed);
     let coord = state.coordinator.clone();
     let prefs = state.preferences.clone();
     Task::perform(
-        ocr_then_copy(coord, img, prefs, remove_breaks, mask),
-        move |r| {
-            Message::Editor(EditorMsg::CopyTextDone {
-                session,
-                result: r.map_err(|e| e.to_string()),
-            })
+        async move {
+            let img = out.render_off_thread().await?;
+            ocr_then_copy(coord, img, prefs, remove_breaks, mask)
+                .await
+                .map_err(|e| e.to_string())
         },
+        move |result| Message::Editor(EditorMsg::CopyTextDone { session, result }),
     )
 }
 

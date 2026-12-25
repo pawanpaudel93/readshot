@@ -571,7 +571,7 @@ pub struct ComposeRequest {
 pub struct ComposedDoc {
     pub next: readshot_ui::editor::Snapshot,
     pub base: std::sync::Arc<image::RgbaImage>,
-    pub flattened: image::RgbaImage,
+    pub flattened: readshot_ui::editor::Flattened,
 }
 
 /// A compose result slot shared by the worker, its message and the
@@ -2181,7 +2181,7 @@ impl EditorSession {
         let y1 = (rect.y + rect.height).min(flat.height() as f32);
         let w = (x1 - x0).max(1.0).round() as u32;
         let h = (y1 - y0).max(1.0).round() as u32;
-        let img = image::imageops::crop_imm(flat, x0 as u32, y0 as u32, w, h).to_image();
+        let img = readshot_core::resample::crop(flat, x0 as u32, y0 as u32, w, h);
         self.image_handle = readshot_gpui::widget::image::Handle::from_rgba(
             img.width(),
             img.height(),
@@ -2482,7 +2482,7 @@ mod tests {
         ComposedDoc {
             next: readshot_ui::editor::Snapshot::default(),
             base,
-            flattened,
+            flattened: flattened.into(),
         }
     }
 

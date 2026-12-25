@@ -300,7 +300,7 @@ fn crop_logical_rect(
         full.height(),
     )
     .ok_or_else(err)?;
-    Ok(image::imageops::crop_imm(full, x0, y0, w, h).to_image())
+    Ok(readshot_core::resample::crop(full, x0, y0, w, h))
 }
 
 fn capture_axis_scale(image_pixels: u32, logical_extent: f32) -> f32 {
