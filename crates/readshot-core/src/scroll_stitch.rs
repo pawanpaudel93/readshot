@@ -19,7 +19,7 @@
 //! - Vertical only — horizontal scroll is not handled.
 //! - Assumes monotonically increasing scroll. A frame that went back
 //!   up, moved sideways or can't be placed (no offset matches clearly;
-//!   [`match_stands_out`]) is skipped, and the next frame is measured
+//!   [`StripSearch::best`]) is skipped, and the next frame is measured
 //!   against the last frame that contributed rows.
 //! - Sticky detection is intensity-based (row-mean stability across
 //!   frames) and won't survive animated headers / blinking carets.
@@ -30,7 +30,12 @@
 //! The algorithm is pure: it takes `&[RgbaImage]` in and produces
 //! `RgbaImage` out; tests are the source of truth for behavior.
 
+use std::ops::Range;
+use std::sync::OnceLock;
+
 use image::RgbaImage;
+
+use crate::par::for_row_bands;
 
 /// Tuning knobs for the stitcher. Defaults target typical browser
 /// page scrolling at 1080p / Retina.
@@ -154,16 +159,19 @@ pub fn stitch_scrolling(
     // it is, so the next frame that does place carries on from there:
     // nothing is mis-stitched and one bad frame never stops the rest.
     let max_motion = config.max_motion.min(h.saturating_sub(1));
+    let summed = |i: usize| SummedRows::new(&frames[i], 0..h, config.subsample);
     let mut accepted: Vec<u32> = Vec::with_capacity(frames.len() - 1);
-    let mut anchor = 0usize;
+    let mut anchor = summed(0);
     let mut anchor_pos: u64 = 0;
     let mut furthest: u64 = 0;
-    for (i, frame) in frames.iter().enumerate().skip(1) {
-        let placed =
-            place_frame(&frames[anchor], frame, &sticky, &config).filter(|&dy| dy <= max_motion);
+    for i in 1..frames.len() {
+        let frame = summed(i);
+        let placed = place_match(&anchor, &frame, &sticky, &config, Accept::Any)
+            .map(|m| m.dy)
+            .filter(|&dy| dy <= max_motion);
         let mut dy = 0;
         if let Some(m) = placed {
-            anchor = i;
+            anchor = frame;
             anchor_pos += u64::from(m);
             let new_rows = anchor_pos.saturating_sub(furthest);
             if new_rows >= u64::from(config.min_motion) {
@@ -193,8 +201,7 @@ pub fn stitch_scrolling(
     // Paste the first frame at the top, minus the sticky footer.
     let mut out = RgbaImage::new(w, total_h);
     let base_h = h - bottom;
-    let base = image::imageops::crop_imm(&frames[0], 0, 0, w, base_h).to_image();
-    image::imageops::overlay(&mut out, &base, 0, 0);
+    paste_rows(&mut out, 0, &frames[0], 0, base_h);
     let mut y_cursor = base_h as i64;
     let mut last_contributing = 0usize;
 
@@ -234,18 +241,15 @@ pub fn stitch_scrolling(
                 },
             );
         }
-        let strip = image::imageops::crop_imm(frame, 0, src_y, w, strip_h).to_image();
-        image::imageops::overlay(&mut out, &strip, 0, y_cursor);
+        paste_rows(&mut out, y_cursor as u32, frame, src_y, strip_h);
         y_cursor += strip_h as i64;
         last_contributing = i + 1;
     }
 
     // Re-append the sticky footer once, from the last contributing frame.
     if bottom > 0 {
-        let footer =
-            image::imageops::crop_imm(&frames[last_contributing], 0, h - bottom, w, bottom)
-                .to_image();
-        image::imageops::overlay(&mut out, &footer, 0, y_cursor);
+        let frame = &frames[last_contributing];
+        paste_rows(&mut out, y_cursor as u32, frame, h - bottom, bottom);
         y_cursor += bottom as i64;
     }
 
@@ -253,10 +257,29 @@ pub fn stitch_scrolling(
     // content — clip.
     let final_h = (y_cursor.max(0) as u32).min(total_h);
     if final_h < total_h {
-        let cropped = image::imageops::crop_imm(&out, 0, 0, w, final_h).to_image();
-        return Ok(cropped);
+        let mut rows = out.into_raw();
+        rows.truncate(w as usize * 4 * final_h as usize);
+        return Ok(RgbaImage::from_raw(w, final_h, rows).expect("whole rows were kept"));
     }
     Ok(out)
+}
+
+/// Draw `count` rows of `src` from `src_y` over `out` at `y`.
+fn paste_rows(out: &mut RgbaImage, y: u32, src: &RgbaImage, src_y: u32, count: u32) {
+    let row_bytes = src.width() as usize * 4;
+    let from = src_y as usize * row_bytes;
+    let rows = &src.as_raw()[from..from + count as usize * row_bytes];
+    if crate::render::is_opaque(rows) {
+        let to = y as usize * row_bytes;
+        let end = (to + rows.len()).min(out.as_raw().len());
+        if to < end {
+            let out: &mut [u8] = out;
+            out[to..end].copy_from_slice(&rows[..end - to]);
+        }
+        return;
+    }
+    let rows = image::imageops::crop_imm(src, 0, src_y, src.width(), count).to_image();
+    image::imageops::overlay(out, &rows, 0, i64::from(y));
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -291,29 +314,23 @@ fn blend_channel(prev: u8, next: u8, prev_weight: u32, next_weight: u32, denom: 
     ((total + denom / 2) / denom) as u8
 }
 
-/// Place `frame` below `prev`: the downward scroll between them, or
-/// `None` when it can't be placed (no offset stands out) or the page
-/// went back up. A backward reading wins only when it is the better
-/// match: strictly cheaper, or as cheap and the shorter move (a page that
-/// repeats matches both ways). An exact forward match always stands.
-fn place_frame(
-    prev: &RgbaImage,
-    frame: &RgbaImage,
-    sticky: &StickyMask,
-    config: &StitchConfig,
-) -> Option<u32> {
-    place_match(prev, frame, sticky, config).map(|m| m.dy)
-}
-
-/// [`place_frame`], keeping the forward match's cost and exactness.
+/// Place `frame` below `prev`: the downward scroll between them and its
+/// cost, or `None` when it can't be placed (no offset stands out, or not
+/// as `accept` asks) or the page went back up. A backward reading wins
+/// only when it is the better match: strictly cheaper, or as cheap and the
+/// shorter move (a page that repeats matches both ways). An exact forward
+/// match always stands.
 fn place_match(
-    prev: &RgbaImage,
-    frame: &RgbaImage,
+    prev: &SummedRows,
+    frame: &SummedRows,
     sticky: &StickyMask,
     config: &StitchConfig,
+    accept: Accept,
 ) -> Option<Match> {
-    let fwd = estimate_scroll(prev, frame, sticky, config)?;
-    let refused = estimate_scroll(frame, prev, sticky, config).is_some_and(|back| {
+    let fwd = estimate_scroll(prev, frame, sticky, config, accept)?;
+    // Only a backward match that costs no more than the forward one counts.
+    let cheaper = Accept::AtMost(fwd.cost);
+    let refused = estimate_scroll(frame, prev, sticky, config, cheaper).is_some_and(|back| {
         back.dy >= config.min_motion
             && (back.cost < fwd.cost || (back.cost == fwd.cost && back.dy < fwd.dy))
     });
@@ -328,10 +345,7 @@ fn place_match(
 /// strip. `None` for a frame that can't be placed or went back up;
 /// `Some(dy)` may be below `config.min_motion` (a still page).
 pub fn place_by_overlap(a: &RgbaImage, b: &RgbaImage, config: &StitchConfig) -> Option<u32> {
-    if a.dimensions() != b.dimensions() || a.width() == 0 || a.height() == 0 {
-        return None;
-    }
-    place_frame(a, b, &StickyMask::default(), config)
+    place_pair(a, b, config, Accept::Any)
 }
 
 /// [`place_by_overlap`], but only for a near-exact match: the rows of
@@ -343,12 +357,22 @@ pub fn place_exactly_by_overlap(
     b: &RgbaImage,
     config: &StitchConfig,
 ) -> Option<u32> {
+    place_pair(a, b, config, Accept::Exact)
+}
+
+fn place_pair(a: &RgbaImage, b: &RgbaImage, config: &StitchConfig, accept: Accept) -> Option<u32> {
     if a.dimensions() != b.dimensions() || a.width() == 0 || a.height() == 0 {
         return None;
     }
-    place_match(a, b, &StickyMask::default(), config)
-        .filter(|m| m.exact)
-        .map(|m| m.dy)
+    let summed = |img| SummedRows::new(img, 0..a.height(), config.subsample);
+    place_match(
+        &summed(a),
+        &summed(b),
+        &StickyMask::default(),
+        config,
+        accept,
+    )
+    .map(|m| m.dy)
 }
 
 /// How many times better than the typical candidate a template match
@@ -364,21 +388,361 @@ pub const MATCH_DISTINCT_RATIO: u64 = 3;
 /// sub-pixel jitter between two captures of the same rows.
 pub const MATCH_EXACT_MEAN_DIFF: u64 = 2;
 
-/// True when the best template-match cost `best` (a sum of absolute
-/// channel differences over `samples` channel values) is trustworthy:
-/// near-exact, or at least [`MATCH_DISTINCT_RATIO`] times lower than the
-/// median cost of every candidate offset in `costs`. Shared by the
-/// stitcher and the scroll-capture judge so both trust the same matches.
-pub fn match_stands_out(best: u64, samples: u64, costs: &mut [u64]) -> bool {
-    if costs.is_empty() {
-        return false;
+/// A horizontal strip of `a` to look for in `b`, an image of the same
+/// width. Shared by the stitcher and the scroll-capture judge, so both
+/// trust the same matches.
+pub struct StripSearch<'a> {
+    pub a: &'a SummedRows<'a>,
+    /// The strip's first row in `a`.
+    pub top: u32,
+    pub height: u32,
+    pub b: &'a SummedRows<'a>,
+    /// Every n-th row is compared, and in it every n-th pixel (the
+    /// stride of `a` and `b`, which must be the same).
+    pub stride_y: u32,
+}
+
+/// Where a [`StripSearch`] found its strip.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StripMatch {
+    /// The strip's first row in the searched image.
+    pub y: u32,
+    /// Sum of absolute channel differences (RGB, subsampled).
+    pub cost: u64,
+    /// Near-exact: mean difference within [`MATCH_EXACT_MEAN_DIFF`].
+    pub exact: bool,
+}
+
+/// Which matches a [`StripSearch`] is asked for. The narrower the
+/// question, the sooner it gives up on a candidate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Accept {
+    /// Any trustworthy match.
+    Any,
+    /// A trustworthy match that costs at most this.
+    AtMost(u64),
+    /// Only a near-exact match.
+    Exact,
+}
+
+impl StripSearch<'_> {
+    /// The cheapest of `candidates` (rows of `b`; the first one listed
+    /// wins a tie), when it is trustworthy: near-exact, or at least
+    /// [`MATCH_DISTINCT_RATIO`] times cheaper than the candidates' median.
+    /// `None` when it isn't, or when it is not what `accept` asks for.
+    ///
+    /// Comparing the whole strip for every candidate is most of a stitch,
+    /// so a candidate is given up as soon as a lower bound of its cost
+    /// ([`SummedRows`]), or its cost so far, shows it can't change the
+    /// answer: on a real scroll that is nearly every wrong offset, without
+    /// reading its pixels.
+    pub fn best(
+        &self,
+        candidates: impl Iterator<Item = u32>,
+        accept: Accept,
+    ) -> Option<StripMatch> {
+        let stride_y = self.stride_y.max(1);
+        let samples = u64::from(self.a.image.width().div_ceil(self.a.stride))
+            * u64::from(self.height.div_ceil(stride_y))
+            * 3;
+        let exact_cost = samples.saturating_mul(MATCH_EXACT_MEAN_DIFF);
+        let max_cost = match accept {
+            Accept::Any => u64::MAX,
+            Accept::AtMost(cost) => cost,
+            Accept::Exact => exact_cost,
+        };
+        let mut offsets: Vec<Offset> = candidates
+            .enumerate()
+            .map(|(rank, y)| Offset {
+                y,
+                rank,
+                least: self.least_cost(y),
+            })
+            .collect();
+        let count = offsets.len();
+        // The likeliest first: once its cost is known, the bound alone
+        // rules out nearly all the others.
+        offsets.sort_unstable_by_key(|o| (o.least, o.rank));
+
+        let matched = |(cost, _, y): (u64, usize, u32)| StripMatch {
+            y,
+            cost,
+            exact: cost <= exact_cost,
+        };
+        // A near-exact match needs no comparison with the others.
+        let limit = exact_cost.min(max_cost);
+        let mut best: Option<(u64, usize, u32)> = None;
+        for o in &offsets {
+            let limit = best.map_or(limit, |(cost, ..)| cost);
+            if o.least > limit {
+                break;
+            }
+            if let Some(cost) = self.cost(o.y, limit) {
+                let found = (cost, o.rank, o.y);
+                best = Some(best.map_or(found, |b| b.min(found)));
+            }
+        }
+        if best.is_some() || max_cost <= exact_cost {
+            return best.map(matched);
+        }
+        // None is near-exact. The median is at least `ratio × best` when at
+        // most half of the costs are below that, so a cost that reaches it
+        // (or `ratio ×` the best so far, which is no less) needs no exact
+        // value. Every candidate may have to be compared here, so it is worth
+        // packing the compared pixels first.
+        self.a.pack();
+        self.b.pack();
+        let mut near = Vec::new();
+        for (i, o) in offsets.iter().enumerate() {
+            // The best can't end up under the best so far or the least of
+            // those left, so once more than half cost under `ratio ×` that,
+            // nothing stands out.
+            if i % 64 == 0 && near.len() > count / 2 {
+                let floor = best.map_or(o.least, |(c, ..)| c.min(o.least));
+                let bar = floor.saturating_mul(MATCH_DISTINCT_RATIO);
+                if near.iter().filter(|c| **c < bar).count() > count / 2 {
+                    return None;
+                }
+            }
+            let bar = best.map_or(u64::MAX, |(c, ..)| c.saturating_mul(MATCH_DISTINCT_RATIO));
+            if o.least >= bar {
+                break;
+            }
+            if let Some(cost) = self.cost(o.y, bar.saturating_sub(1)) {
+                near.push(cost);
+                let found = (cost, o.rank, o.y);
+                best = Some(best.map_or(found, |b| b.min(found)));
+            }
+        }
+        let best = matched(best?);
+        let bar = best.cost.saturating_mul(MATCH_DISTINCT_RATIO);
+        let below = near.iter().filter(|c| **c < bar).count();
+        (below <= count / 2 && best.cost <= max_cost).then_some(best)
     }
-    if best <= samples.saturating_mul(MATCH_EXACT_MEAN_DIFF) {
-        return true;
+
+    /// Subsampling skips rows, so the true offset and a neighbour can cost
+    /// exactly the same, and taking the wrong one leaves a 1 px seam.
+    /// Among `found` and those of its two neighbours that are `allowed`
+    /// and tied with it, keep the one that matches best at full
+    /// resolution; full ties keep the smaller motion (the larger `y`). A
+    /// neighbour that already cost more is never reconsidered, so one row
+    /// that really differs (anti-aliasing at the seam) can't pull the
+    /// match off by a pixel.
+    pub fn settle_tie(&self, found: StripMatch, allowed: impl Fn(u32) -> bool) -> u32 {
+        let (stride, stride_y) = (self.a.stride, self.stride_y);
+        let tied = |y: u32| {
+            allowed(y) && self.strided_cost(y, (stride, stride_y), found.cost) == Some(found.cost)
+        };
+        let full = |y: u32| self.strided_cost(y, (1, 1), u64::MAX);
+        let mut pick = found.y;
+        for y in [found.y.wrapping_add(1), found.y.wrapping_sub(1)] {
+            if tied(y) {
+                let (cost, picked) = (full(y), full(pick));
+                if cost < picked || (cost == picked && y > pick) {
+                    pick = y;
+                }
+            }
+        }
+        pick
     }
-    let mid = costs.len() / 2;
-    let (_, median, _) = costs.select_nth_unstable(mid);
-    best.saturating_mul(MATCH_DISTINCT_RATIO) <= *median
+
+    /// Sum of absolute differences between the strip and the rows of `b`
+    /// from `y`, or `None` once it is over `limit`. RGB only: alpha from a
+    /// screen capture is always opaque.
+    fn cost(&self, y: u32, limit: u64) -> Option<u64> {
+        if let (Some(a), Some(b)) = (self.a.packed.get(), self.b.packed.get()) {
+            let row_bytes = self.a.packed_row_bytes();
+            let rows = |s: &SummedRows, y: u32| {
+                let end = (y + self.height).min(s.image.height());
+                (y - s.first) as usize * row_bytes..(end - s.first) as usize * row_bytes
+            };
+            let a = a[rows(self.a, self.top)].chunks_exact(row_bytes);
+            let b = b[rows(self.b, y)].chunks_exact(row_bytes);
+            let mut sum = 0u64;
+            for (a, b) in a.zip(b).step_by(self.stride_y.max(1) as usize) {
+                sum += u64::from(row_difference(a, b, 1));
+                if sum > limit {
+                    return None;
+                }
+            }
+            return Some(sum);
+        }
+        self.strided_cost(y, (self.a.stride, self.stride_y), limit)
+    }
+
+    fn strided_cost(&self, y: u32, stride: (u32, u32), limit: u64) -> Option<u64> {
+        let (a, b) = (self.a.image, self.b.image);
+        let row_bytes = a.width() as usize * 4;
+        let rows = |img: &RgbaImage, y: u32| {
+            y as usize * row_bytes..(y + self.height).min(img.height()) as usize * row_bytes
+        };
+        let (stride_x, stride_y) = (stride.0.max(1), stride.1.max(1) as usize);
+        let a = &a.as_raw()[rows(a, self.top)];
+        let b = &b.as_raw()[rows(b, y)];
+        let mut sum = 0u64;
+        for (a, b) in a
+            .chunks_exact(row_bytes)
+            .zip(b.chunks_exact(row_bytes))
+            .step_by(stride_y)
+        {
+            sum += u64::from(row_difference(a, b, stride_x));
+            if sum > limit {
+                return None;
+            }
+        }
+        Some(sum)
+    }
+
+    /// At most what the strip costs at row `y` ([`SummedRows`]).
+    fn least_cost(&self, y: u32) -> u64 {
+        let end = |top: u32| (top + self.height).min(self.a.image.height());
+        let stride = self.stride_y.max(1) as usize;
+        let a = self.a.rows(self.top, end(self.top)).iter().step_by(stride);
+        let b = self.b.rows(y, end(y)).iter().step_by(stride);
+        a.zip(b)
+            .map(|(a, b)| {
+                let row: u32 = a.iter().zip(b).map(|(a, b)| a.abs_diff(*b)).sum();
+                u64::from(row)
+            })
+            .sum()
+    }
+}
+
+/// A candidate of a [`StripSearch`].
+struct Offset {
+    y: u32,
+    /// Its place in the list: the earlier one wins a tie.
+    rank: usize,
+    /// It costs at least this ([`StripSearch::least_cost`]).
+    least: u64,
+}
+
+/// Parts a row is summed in for [`SummedRows`]: enough that text at
+/// another offset rarely sums the same in all of them.
+const ROW_PARTS: usize = 32;
+
+/// An image to search, with the sums of the compared channels in each
+/// part of its rows. Two parts whose sums differ by `n` differ by at least
+/// `n` channel by channel, so the sums bound a candidate's cost from below
+/// without reading its pixels again. Made once per frame: reading every
+/// row from memory is most of what a search costs.
+pub struct SummedRows<'a> {
+    image: &'a RgbaImage,
+    /// Every n-th pixel of a row is compared.
+    stride: u32,
+    /// The first row with sums.
+    first: u32,
+    sums: Vec<[u32; ROW_PARTS]>,
+    /// The compared pixels of those rows side by side ([`Self::pack`]).
+    packed: OnceLock<Vec<u8>>,
+}
+
+impl<'a> SummedRows<'a> {
+    /// `image` with sums for `rows`: every row a strip is taken from or
+    /// looked for in.
+    pub fn new(image: &'a RgbaImage, rows: Range<u32>, stride: u32) -> Self {
+        let stride = stride.max(1);
+        let row_bytes = image.width() as usize * 4;
+        let rows = rows.start.min(image.height())..rows.end.min(image.height());
+        let mut sums = vec![[0u32; ROW_PARTS]; rows.len()];
+        // Whole strides per part, so each compared pixel is in one part.
+        let strides = (image.width().div_ceil(stride) as usize).div_ceil(ROW_PARTS);
+        let part_bytes = strides * stride as usize * 4;
+        if part_bytes > 0 {
+            let black = vec![0u8; part_bytes];
+            let pixels = &image.as_raw()[rows.start as usize * row_bytes..];
+            let count = image.width() as usize * rows.len();
+            for_row_bands(&mut sums, 1, count, |first, band| {
+                let rows = pixels[first * row_bytes..].chunks_exact(row_bytes);
+                for (sums, row) in band.iter_mut().zip(rows) {
+                    for (sum, part) in sums.iter_mut().zip(row.chunks(part_bytes)) {
+                        *sum = row_difference(part, &black[..part.len()], stride);
+                    }
+                }
+            });
+        }
+        Self {
+            image,
+            stride,
+            first: rows.start,
+            sums,
+            packed: OnceLock::new(),
+        }
+    }
+
+    fn packed_row_bytes(&self) -> usize {
+        self.image.width().div_ceil(self.stride) as usize * 4
+    }
+
+    /// Copy the compared pixels together, so comparing a row reads only
+    /// those. Pays off once a search has to compare most candidates.
+    fn pack(&self) {
+        let (from, to) = (self.image.width() as usize * 4, self.packed_row_bytes());
+        if self.stride == 1 || to == 0 {
+            return;
+        }
+        self.packed.get_or_init(|| {
+            let mut packed = vec![0u8; self.sums.len() * to];
+            let pixels = &self.image.as_raw()[self.first as usize * from..];
+            let count = self.image.width() as usize * self.sums.len();
+            for_row_bands(&mut packed, to, count, |first, band| {
+                let rows = pixels[first * from..].chunks_exact(from);
+                for (packed, row) in band.chunks_exact_mut(to).zip(rows) {
+                    let row = row.chunks(self.stride as usize * 4);
+                    for (packed, pixel) in packed.as_chunks_mut::<4>().0.iter_mut().zip(row) {
+                        packed.copy_from_slice(&pixel[..4]);
+                    }
+                }
+            });
+            packed
+        });
+    }
+
+    fn rows(&self, from: u32, to: u32) -> &[[u32; ROW_PARTS]] {
+        &self.sums[(from - self.first) as usize..(to - self.first) as usize]
+    }
+}
+
+/// The channels compared in sixteen bytes, for each stride that repeats
+/// every four pixels.
+const COMPARED: [(u32, [u8; 16]); 3] = {
+    const X: u8 = u8::MAX;
+    [
+        (1, [X, X, X, 0, X, X, X, 0, X, X, X, 0, X, X, X, 0]),
+        (2, [X, X, X, 0, 0, 0, 0, 0, X, X, X, 0, 0, 0, 0, 0]),
+        (4, [X, X, X, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+    ]
+};
+
+/// Sum of absolute RGB differences of every `stride`-th pixel of a row.
+fn row_difference(a: &[u8], b: &[u8], stride: u32) -> u32 {
+    let (mut sum, mut tail) = (0, 0);
+    if let Some((_, mask)) = COMPARED.iter().find(|(s, _)| *s == stride) {
+        let (a, b) = (a.as_chunks::<16>().0, b.as_chunks::<16>().0);
+        sum = masked_difference(a, b, mask);
+        tail = a.len() * 16;
+    }
+    let step = stride as usize * 4;
+    for (a, b) in a[tail..].chunks(step).zip(b[tail..].chunks(step)) {
+        for c in 0..3 {
+            sum += u32::from(a[c].abs_diff(b[c]));
+        }
+    }
+    sum
+}
+
+/// Sum of absolute differences of the bytes `mask` keeps. Kept out of its
+/// caller: with a mask known when compiling, the compiler picks the few
+/// bytes out one by one, several times slower than sixteen at once.
+#[inline(never)]
+fn masked_difference(a: &[[u8; 16]], b: &[[u8; 16]], mask: &[u8; 16]) -> u32 {
+    let mut sum = 0u32;
+    for (a, b) in a.iter().zip(b) {
+        for i in 0..16 {
+            sum += u32::from((a[i] & mask[i]).abs_diff(b[i] & mask[i]));
+        }
+    }
+    sum
 }
 
 /// A placed template match: the downward scroll and its (subsampled)
@@ -387,8 +751,6 @@ pub fn match_stands_out(best: u64, samples: u64, costs: &mut [u64]) -> bool {
 struct Match {
     dy: u32,
     cost: u64,
-    /// Near-exact: mean difference within [`MATCH_EXACT_MEAN_DIFF`].
-    exact: bool,
 }
 
 /// Estimate the downward scroll (in px) from `a` to `b`.
@@ -396,16 +758,17 @@ struct Match {
 /// Takes a horizontal strip from the bottom of `a` (above any sticky
 /// footer) and finds where it appears in `b`, scanning upward. The
 /// returned offset is the number of rows the page moved. `None` when no
-/// offset matches clearly better than the rest ([`match_stands_out`]):
-/// the frame can't be placed and is skipped.
+/// offset matches clearly better than the rest ([`StripSearch::best`]):
+/// the frame can't be placed and is skipped. Also `None` for a match that
+/// is not what `accept` asks for.
 fn estimate_scroll(
-    a: &RgbaImage,
-    b: &RgbaImage,
+    a: &SummedRows,
+    b: &SummedRows,
     sticky: &StickyMask,
     config: &StitchConfig,
+    accept: Accept,
 ) -> Option<Match> {
-    let w = a.width();
-    let h = a.height();
+    let h = a.image.height();
     let strip_h = config
         .strip_height
         .min(h / 4)
@@ -423,113 +786,21 @@ fn estimate_scroll(
     if hi_y_b <= lo_y_b {
         return None;
     }
-    let stride = config.subsample.max(1);
-    let mut costs = Vec::with_capacity((hi_y_b - lo_y_b + 1) as usize);
-    let mut best_cost = u64::MAX;
-    let mut best_y_b = template_y;
+    let search = StripSearch {
+        a,
+        top: template_y,
+        height: strip_h,
+        b,
+        stride_y: config.subsample,
+    };
     // Scan from no motion upward: equal-cost ties keep the smaller
     // motion, so blank or repeated content does not look like a scroll.
-    let mut y_b = hi_y_b;
-    loop {
-        let cost = sad_strip(a, template_y, b, y_b, w, strip_h, stride);
-        costs.push(cost);
-        if cost < best_cost {
-            best_cost = cost;
-            best_y_b = y_b;
-        }
-        if y_b == lo_y_b {
-            break;
-        }
-        y_b -= 1;
-    }
-    let samples = u64::from(w.div_ceil(stride)) * u64::from(strip_h.div_ceil(stride)) * 3;
-    // `costs[k]` is the cost at `y_b = hi_y_b - k`; read before the
-    // median reorders it.
-    let coarse = |y: u32| costs[(hi_y_b - y) as usize];
-    let tied: Vec<u32> = [best_y_b.wrapping_add(1), best_y_b.wrapping_sub(1)]
-        .into_iter()
-        .filter(|&y| (lo_y_b..=hi_y_b).contains(&y) && coarse(y) == best_cost)
-        .collect();
-    if !match_stands_out(best_cost, samples, &mut costs) {
-        return None;
-    }
-    let y_b = break_subsampling_tie(best_y_b, &tied, |y| {
-        sad_strip(a, template_y, b, y, w, strip_h, 1)
-    });
+    let found = search.best((lo_y_b..=hi_y_b).rev(), accept)?;
+    let y_b = search.settle_tie(found, |y| (lo_y_b..=hi_y_b).contains(&y));
     Some(Match {
         dy: template_y - y_b,
-        cost: best_cost,
-        exact: best_cost <= samples.saturating_mul(MATCH_EXACT_MEAN_DIFF),
+        cost: found.cost,
     })
-}
-
-/// Subsampling skips rows, so the true offset and a neighbour can cost
-/// exactly the same, and taking the wrong one leaves a 1 px seam. Among
-/// `best` and its `tied` neighbours, keep the one that matches best at
-/// full resolution; full ties keep the smaller motion (the larger `y`).
-/// A neighbour that already cost more is never reconsidered, so one row
-/// that really differs (anti-aliasing at the seam) can't pull the match
-/// off by a pixel.
-pub fn break_subsampling_tie(best: u32, tied: &[u32], cost: impl Fn(u32) -> u64) -> u32 {
-    if tied.is_empty() {
-        return best;
-    }
-    let mut pick = best;
-    let mut pick_cost = cost(best);
-    for &y in tied {
-        let c = cost(y);
-        if c < pick_cost || (c == pick_cost && y > pick) {
-            pick = y;
-            pick_cost = c;
-        }
-    }
-    pick
-}
-
-/// SAD over a horizontal strip with subsampling. Lower = better match.
-fn sad_strip(
-    a: &RgbaImage,
-    a_y: u32,
-    b: &RgbaImage,
-    b_y: u32,
-    w: u32,
-    strip_h: u32,
-    stride: u32,
-) -> u64 {
-    // Row slices, not `get_pixel`: this is the hot loop of every match.
-    let row_bytes = w as usize * 4;
-    let (ra, rb) = (a.as_raw(), b.as_raw());
-    let (aw, bw) = (a.width() as usize * 4, b.width() as usize * 4);
-    let step = stride as usize * 4;
-    let mut sum: u64 = 0;
-    let mut y = 0u32;
-    while y < strip_h {
-        let ia = (a_y + y) as usize * aw;
-        let ib = (b_y + y) as usize * bw;
-        let row_a = &ra[ia..ia + row_bytes];
-        let row_b = &rb[ib..ib + row_bytes];
-        let mut i = 0;
-        let mut row_sum: u32 = 0;
-        while i < row_bytes {
-            // Compare RGB only — alpha from screen capture is always
-            // opaque, and including it doubles the work for no signal.
-            row_sum += u32::from(row_a[i].abs_diff(row_b[i]))
-                + u32::from(row_a[i + 1].abs_diff(row_b[i + 1]))
-                + u32::from(row_a[i + 2].abs_diff(row_b[i + 2]));
-            i += step;
-        }
-        sum += u64::from(row_sum);
-        y += stride;
-    }
-    sum
-}
-
-fn diff(a: u8, b: u8) -> u32 {
-    if a > b {
-        (a - b) as u32
-    } else {
-        (b - a) as u32
-    }
 }
 
 /// Detect contiguous sticky rows at the top and bottom of the frame
@@ -575,34 +846,27 @@ fn detect_sticky(frames: &[RgbaImage], config: &StitchConfig) -> StickyMask {
 /// True iff row `y` has roughly the same mean RGB in every frame.
 fn rows_stable(frames: &[RgbaImage], y: u32, tolerance: u8) -> bool {
     let first = row_mean(&frames[0], y);
-    for f in frames.iter().skip(1) {
-        let m = row_mean(f, y);
-        if diff(m[0], first[0]) > tolerance as u32
-            || diff(m[1], first[1]) > tolerance as u32
-            || diff(m[2], first[2]) > tolerance as u32
-        {
-            return false;
-        }
-    }
-    true
+    frames.iter().skip(1).all(|f| {
+        row_mean(f, y)
+            .iter()
+            .zip(first)
+            .all(|(m, first)| m.abs_diff(first) <= tolerance)
+    })
 }
 
 fn row_mean(img: &RgbaImage, y: u32) -> [u8; 3] {
-    let w = img.width();
-    if w == 0 {
+    let row_bytes = img.width() as usize * 4;
+    if row_bytes == 0 {
         return [0, 0, 0];
     }
-    let mut r: u64 = 0;
-    let mut g: u64 = 0;
-    let mut b: u64 = 0;
-    for x in 0..w {
-        let p = img.get_pixel(x, y).0;
-        r += p[0] as u64;
-        g += p[1] as u64;
-        b += p[2] as u64;
+    let start = y as usize * row_bytes;
+    let mut sum = [0u32; 4];
+    for p in img.as_raw()[start..start + row_bytes].as_chunks::<4>().0 {
+        for (s, v) in sum.iter_mut().zip(p) {
+            *s += u32::from(*v);
+        }
     }
-    let n = w as u64;
-    [(r / n) as u8, (g / n) as u8, (b / n) as u8]
+    [0, 1, 2].map(|c| (sum[c] / img.width()) as u8)
 }
 
 #[cfg(test)]
@@ -622,6 +886,10 @@ mod tests {
             }
         }
         img
+    }
+
+    fn summed(img: &RgbaImage) -> SummedRows<'_> {
+        SummedRows::new(img, 0..img.height(), StitchConfig::default().subsample)
     }
 
     #[test]
@@ -718,9 +986,14 @@ mod tests {
             let v = ((x * 97 + y * 31) ^ (x * y)) as u8;
             Rgba([v, v.wrapping_mul(7), v.wrapping_add(90), 255])
         });
-        assert!(
-            estimate_scroll(&a, &b, &StickyMask::default(), &StitchConfig::default()).is_none()
-        );
+        assert!(estimate_scroll(
+            &summed(&a),
+            &summed(&b),
+            &StickyMask::default(),
+            &StitchConfig::default(),
+            Accept::Any
+        )
+        .is_none());
         let out = stitch_scrolling(&[a.clone(), b], StitchConfig::default()).unwrap();
         assert_eq!(out, a);
     }
@@ -777,9 +1050,15 @@ mod tests {
         let a = stripe_frame(32, 64, 0);
         let b = stripe_frame(32, 64, 12);
         let config = StitchConfig::default();
-        let dy = estimate_scroll(&a, &b, &StickyMask::default(), &config)
-            .unwrap()
-            .dy;
+        let dy = estimate_scroll(
+            &summed(&a),
+            &summed(&b),
+            &StickyMask::default(),
+            &config,
+            Accept::Any,
+        )
+        .unwrap()
+        .dy;
         assert!((10..=14).contains(&dy), "expected dy near 12, got {dy}");
     }
 
@@ -914,5 +1193,125 @@ mod tests {
             after > before && after < 250,
             "expected a blended row between {before} and 250, got {after}"
         );
+    }
+
+    /// [`StripSearch::best`] from its definition: every cost in full, the
+    /// first cheapest candidate, trusted when near-exact or three times
+    /// cheaper than the median.
+    fn slow_best(s: &StripSearch, candidates: &[u32], accept: Accept) -> Option<StripMatch> {
+        let (sx, sy) = (s.a.stride as usize, s.stride_y as usize);
+        let (a, b) = (s.a.image, s.b.image);
+        let mut samples = 0;
+        let mut costs = Vec::new();
+        for y in candidates {
+            samples = 0;
+            let mut cost = 0u64;
+            for row in (0..s.height).step_by(sy) {
+                for x in (0..a.width()).step_by(sx) {
+                    let (p, q) = (a.get_pixel(x, s.top + row), b.get_pixel(x, y + row));
+                    for c in 0..3 {
+                        cost += u64::from(p[c].abs_diff(q[c]));
+                        samples += 1;
+                    }
+                }
+            }
+            costs.push(cost);
+        }
+        let best = *costs.iter().min()?;
+        let y = candidates[costs.iter().position(|c| *c == best)?];
+        costs.sort_unstable();
+        let exact = best <= samples * MATCH_EXACT_MEAN_DIFF;
+        let trusted = exact || best * MATCH_DISTINCT_RATIO <= costs[costs.len() / 2];
+        let wanted = match accept {
+            Accept::Any => true,
+            Accept::AtMost(max) => best <= max,
+            Accept::Exact => exact,
+        };
+        (trusted && wanted).then_some(StripMatch {
+            y,
+            cost: best,
+            exact,
+        })
+    }
+
+    #[test]
+    fn giving_up_early_never_changes_the_match() {
+        use crate::test_images::Rng;
+        let mut rng = Rng::new(11);
+        let (mut exact, mut distinct, mut refused) = (0, 0, 0);
+        for case in 0..600u32 {
+            // Some tall enough to give up on the whole search part-way.
+            let tall = if case % 10 == 0 { 220 } else { 60 };
+            let (w, h) = (rng.range(1, 40), rng.range(24, tall));
+            // Few colours, so costs tie; some noise on top, so matches range
+            // from perfect to none.
+            let page = RgbaImage::from_fn(w, h + 30, |_, _| {
+                let v = (rng.next() % 3) as u8 * 100;
+                Rgba([v, v, 100, 255])
+            });
+            let shift = rng.range(0, 30);
+            let jitter = [0, 3, 12, 30, 60, 200][case as usize % 6];
+            let a = image::imageops::crop_imm(&page, 0, 0, w, h).to_image();
+            let mut b = image::imageops::crop_imm(&page, 0, shift, w, h).to_image();
+            for p in b.pixels_mut() {
+                p[1] = p[1].saturating_add(rng.range(0, jitter) as u8);
+            }
+            let height = rng.range(4, 12);
+            let stride = rng.range(1, 5);
+            let search = StripSearch {
+                a: &SummedRows::new(&a, h - height..h, stride),
+                top: h - height,
+                height,
+                b: &SummedRows::new(&b, 0..h, stride),
+                stride_y: rng.range(1, 3),
+            };
+            let candidates: Vec<u32> = (0..=h - height).rev().collect();
+            for accept in [
+                Accept::Any,
+                Accept::Exact,
+                Accept::AtMost(u64::from(rng.range(0, 40_000))),
+            ] {
+                let expected = slow_best(&search, &candidates, accept);
+                let found = search.best(candidates.iter().copied(), accept);
+                assert_eq!(found, expected, "case {case}, {accept:?}");
+                match expected {
+                    Some(m) if m.exact => exact += 1,
+                    Some(_) => distinct += 1,
+                    None => refused += 1,
+                }
+            }
+        }
+        // The cases cover all three outcomes.
+        assert!(exact > 50 && distinct > 50 && refused > 50);
+    }
+
+    #[test]
+    fn a_match_whose_bound_looks_worst_is_still_found() {
+        use crate::test_images::Rng;
+        // Every pixel sums the same, so wrong offsets bound at nothing; the
+        // true one is slightly off, so it is looked at last.
+        let mut rng = Rng::new(5);
+        let a = RgbaImage::from_fn(20, 200, |_, _| {
+            let mut c = [0u8, 100, 200];
+            c.rotate_left(rng.range(0, 2) as usize);
+            Rgba([c[0], c[1], c[2], 255])
+        });
+        let (top, height, at) = (180, 16, 40);
+        let mut b = RgbaImage::from_fn(20, 200, |x, y| *a.get_pixel(x, (y + 77) % 160));
+        for (x, y) in (0..20).flat_map(|x| (0..height).map(move |y| (x, y))) {
+            let p = a.get_pixel(x, top + y).0.map(|c| c.saturating_add(5));
+            b.put_pixel(x, at + y, Rgba(p));
+        }
+        for stride in [1, 2, 4] {
+            let search = StripSearch {
+                a: &SummedRows::new(&a, 0..200, stride),
+                top,
+                height,
+                b: &SummedRows::new(&b, 0..200, stride),
+                stride_y: 1,
+            };
+            let found = search.best((0..=184).rev(), Accept::Any);
+            assert_eq!(found.map(|m| (m.y, m.exact)), Some((at, false)));
+        }
     }
 }

@@ -256,7 +256,7 @@ fn visible_history_text_uses_current_search_filter() {
     let mut second = readshot_core::CaptureRecord::new(chrono::Utc::now(), 100, 100, "secondary");
     second.ocr_text = Some("beta invoice".into());
 
-    let records = vec![first, second];
+    let records = vec![first, second].into();
 
     assert_eq!(visible_history_text(&records, "invoice"), "beta invoice");
     assert_eq!(visible_history_text_count(&records, "invoice"), 1);
@@ -288,7 +288,7 @@ fn history_search_keeps_selection_inside_filtered_results() {
     let mut second = readshot_core::CaptureRecord::new(chrono::Utc::now(), 120, 90, "secondary");
     second.ocr_text = Some("beta invoice".into());
     let second_id = second.id;
-    app.history_records = vec![first, second];
+    app.history_records = vec![first, second].into();
     app.history_selected_id = app.history_records.first().map(|r| r.id);
 
     let _ = update(
@@ -305,7 +305,7 @@ fn history_keyboard_selection_moves_through_visible_rows() {
     let first = readshot_core::CaptureRecord::new(chrono::Utc::now(), 100, 100, "primary");
     let second = readshot_core::CaptureRecord::new(chrono::Utc::now(), 120, 90, "secondary");
     let second_id = second.id;
-    app.history_records = vec![first, second];
+    app.history_records = vec![first, second].into();
     app.history_selected_id = app.history_records.first().map(|r| r.id);
 
     let _ = update(&mut app, Message::History(HistoryMsg::SelectNext));
@@ -453,7 +453,7 @@ fn history_clear_all_removes_records_and_resets_browser_state() {
 
     let history: Arc<dyn HistoryStore> = store.clone();
     let mut app = build_app_with_history(Arc::new(FakePermissions::granted()), history);
-    app.history_records = vec![newer, older];
+    app.history_records = vec![newer, older].into();
     app.history_status = Some(crate::editor::Status::new(
         crate::editor::StatusTone::Notice,
         "stale",
@@ -897,7 +897,7 @@ fn a_redacted_capture_says_its_text_is_hidden_not_pending() {
 
     let mut app = build_app(Arc::new(FakePermissions::granted()));
     let id = hidden.id;
-    app.history_records = vec![hidden, plain.clone()];
+    app.history_records = vec![hidden, plain.clone()].into();
     let _ = update(&mut app, Message::History(HistoryMsg::CopyText(id)));
     assert_eq!(
         app.history_status_text(),
@@ -975,4 +975,81 @@ fn a_refused_delete_names_the_link_and_the_fix() {
     assert!(msg.contains("a link to a folder outside History"), "{msg}");
     assert!(msg.contains("Replace that link"), "{msg}");
     assert!(!msg.contains("/x/2026"), "{msg}");
+}
+
+/// A manual benchmark: what the UI thread spends on each key typed into
+/// the History search (the message, then the view it is drawn from), per
+/// history size. Asserts nothing about time.
+///
+/// ```text
+/// cargo test --release -p readshot-app --lib ui_thread_time_of_history_search -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "manual benchmark"]
+fn ui_thread_time_of_history_search() {
+    use std::time::Instant;
+    let words = [
+        "Settings", "total", "the", "account", "error:", "Search", "2,481.90", "Deploy", "pull",
+        "request", "Terminal", "Friday", "client", "Größe", "report", "column",
+    ];
+    for n in [50, 1_000, 10_000, 50_000] {
+        let records: Vec<_> = (0..n)
+            .map(|i: usize| {
+                let mut r =
+                    readshot_core::CaptureRecord::new(chrono::Utc::now(), 2560, 1440, "main");
+                let ascii = i % 5 < 3;
+                let mut text = String::new();
+                let mut at = i;
+                while text.len() < 1024 + i % 4096 {
+                    at = at.wrapping_mul(31).wrapping_add(7);
+                    let word = words[(at >> 3) % words.len()];
+                    if !ascii || word.is_ascii() {
+                        text.push_str(word);
+                        text.push(' ');
+                    }
+                }
+                if i % 40 == 0 {
+                    text.push_str("Invoice 1042");
+                }
+                r.ocr_text = Some(text);
+                r
+            })
+            .collect();
+        let mut app = build_app(Arc::new(FakePermissions::granted()));
+        app.history_root = Some(std::path::PathBuf::from("/nonexistent"));
+        app.history_records = records.into();
+        let mut times: Vec<(String, Vec<f64>)> = Vec::new();
+        for _ in 0..5 {
+            // Changed records: nothing is remembered from the last round.
+            app.history_records[0].width_px ^= 1;
+            let mut typed = Vec::new();
+            for q in ["i", "in", "inv", "invo", "invoi", "invo", ""] {
+                let t = Instant::now();
+                let _ = update(
+                    &mut app,
+                    Message::History(HistoryMsg::SearchChanged(q.into())),
+                );
+                drop(view::history_view(&app));
+                typed.push((q.to_string(), t.elapsed().as_secs_f64() * 1000.0));
+            }
+            let t = Instant::now();
+            for _ in 0..2 {
+                let _ = update(&mut app, Message::History(HistoryMsg::SelectNext));
+                drop(view::history_view(&app));
+            }
+            typed.push(("arrow".into(), t.elapsed().as_secs_f64() * 500.0));
+            for (i, (key, ms)) in typed.into_iter().enumerate() {
+                if times.len() <= i {
+                    times.push((key, Vec::new()));
+                }
+                times[i].1.push(ms);
+            }
+        }
+        print!("{n} records:");
+        for (key, mut ms) in times {
+            ms.sort_by(f64::total_cmp);
+            print!("  {key:?} {:.2}", ms[ms.len() / 2]);
+        }
+        println!("  (median ms)");
+    }
 }

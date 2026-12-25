@@ -186,6 +186,34 @@ fn pretty_key_label(code: Code) -> &'static str {
     }
 }
 
+/// The hotkey library's events until the runtime takes them.
+static HOTKEY_EVENTS: std::sync::Mutex<Vec<GlobalHotKeyEvent>> = std::sync::Mutex::new(Vec::new());
+/// Raised at each press. The library calls from a thread of its own (from
+/// the main one on macOS); polling its channel instead would add up to a
+/// whole period to every capture.
+pub(crate) static HOTKEY_PRESSED: readshot_gpui::Signal = readshot_gpui::Signal::new();
+
+fn queue_hotkey_event(event: GlobalHotKeyEvent) {
+    // Releases mean nothing here (`global_hotkey_action`).
+    if event.state == HotKeyState::Pressed {
+        if let Ok(mut events) = HOTKEY_EVENTS.lock() {
+            events.push(event);
+        }
+        HOTKEY_PRESSED.raise();
+    }
+}
+
+pub(crate) fn hotkeys_waiting() -> bool {
+    HOTKEY_EVENTS.lock().is_ok_and(|events| !events.is_empty())
+}
+
+pub(crate) fn take_hotkey_events() -> Vec<GlobalHotKeyEvent> {
+    HOTKEY_EVENTS
+        .lock()
+        .map(|mut events| std::mem::take(&mut *events))
+        .unwrap_or_default()
+}
+
 pub(crate) fn register_default_hotkey(prefs: &Preferences) -> Option<HotkeyRegistration> {
     // The hotkey library speaks X11 only, and crashes without it.
     #[cfg(target_os = "linux")]
@@ -193,6 +221,7 @@ pub(crate) fn register_default_hotkey(prefs: &Preferences) -> Option<HotkeyRegis
         tracing::warn!(target: readshot_core::log::cat::HOTKEY, "no X11 display: global shortcuts are off");
         return None;
     }
+    GlobalHotKeyEvent::set_event_handler(Some(queue_hotkey_event));
     let manager = match GlobalHotKeyManager::new() {
         Ok(m) => m,
         Err(e) => {

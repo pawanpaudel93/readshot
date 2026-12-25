@@ -13,6 +13,11 @@ pub fn queue_reopen_request() {
     REOPEN_REQUESTS.fetch_add(1, Ordering::AcqRel);
 }
 
+/// Whether [`take_reopen_requests`] would return any.
+pub(crate) fn reopen_waiting() -> bool {
+    REOPEN_REQUESTS.load(Ordering::Acquire) > 0
+}
+
 pub fn take_reopen_requests() -> usize {
     REOPEN_REQUESTS.swap(0, Ordering::AcqRel)
 }

@@ -75,7 +75,7 @@ pub(super) fn on_list_loaded(
     match result {
         Ok(records) => {
             let previous = state.history_selected_id;
-            state.history_records = records;
+            state.history_records = records.into();
             state.history_selected_id = preferred_history_selection(
                 &state.history_records,
                 &state.history_search,

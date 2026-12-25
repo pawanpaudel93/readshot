@@ -22,6 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
 
+use chrono::{DateTime, Utc};
 use readshot_gpui::widget::image::Handle;
 
 /// What identifies a file's present contents.
@@ -95,6 +96,10 @@ struct HandleCache {
     thumbs: usize,
     clock: u64,
     generation: u64,
+    /// Every file this build looked for, as it found it.
+    looked_at: Vec<(PathBuf, Option<Stamp>)>,
+    /// When an age it shows ("2m") is next out of date.
+    ages_until: Option<DateTime<Utc>>,
 }
 
 impl HandleCache {
@@ -107,6 +112,8 @@ impl HandleCache {
             thumbs: 0,
             clock: 0,
             generation: 0,
+            looked_at: Vec::new(),
+            ages_until: None,
         }
     }
 
@@ -118,6 +125,21 @@ impl HandleCache {
     fn begin_build(&mut self) {
         self.generation += 1;
         self.evict_before(self.generation.saturating_sub(1));
+        self.looked_at.clear();
+        self.ages_until = None;
+    }
+
+    /// Whether a view built now would differ from the last one because of
+    /// the files or the clock, which send the app no message. Each change
+    /// is told once: a hidden window isn't built again until it shows.
+    fn turned_stale(&mut self, now: DateTime<Utc>) -> bool {
+        let mut stale = self.ages_until.take_if(|until| now >= *until).is_some();
+        for (path, was) in &mut self.looked_at {
+            let is = stamp(path);
+            stale |= is != *was;
+            *was = is;
+        }
+        stale
     }
 
     /// No History view is shown any more (the window closed): every
@@ -127,23 +149,26 @@ impl HandleCache {
         self.evict();
     }
 
-    fn handle(&mut self, path: &Path) -> Handle {
-        let Some(now) = stamp(path) else {
+    /// The handle of `path`, or `None` when there is no such file.
+    fn existing(&mut self, path: &Path) -> Option<Handle> {
+        let now = stamp(path);
+        self.looked_at.push((path.to_path_buf(), now));
+        let Some(now) = now else {
             self.remove(path);
-            return Handle::from_path(path);
+            return None;
         };
         self.clock += 1;
         if let Some(e) = self.entries.get_mut(path) {
             if e.stamp == now {
                 e.used = self.clock;
                 e.generation = self.generation;
-                return e.handle.clone();
+                return Some(e.handle.clone());
             }
         }
         // Gone or replaced: never serve the old handle again.
         self.remove(path);
         let Ok(bytes) = std::fs::read(path) else {
-            return Handle::from_path(path);
+            return Some(Handle::from_path(path));
         };
         let size = bytes.len();
         let full = is_full_size(path);
@@ -165,7 +190,7 @@ impl HandleCache {
             },
         );
         self.evict();
-        handle
+        Some(handle)
     }
 
     fn remove(&mut self, path: &Path) {
@@ -231,12 +256,31 @@ pub(crate) fn trim_history_image_cache() {
     }
 }
 
-/// A handle showing `path` as it is on disk now: the same handle while
-/// the file is unchanged, a new one (new id) once it was replaced.
-pub(crate) fn history_image_handle(path: &Path) -> Handle {
+/// The view being built shows an age that is out of date at `until`.
+pub(crate) fn history_ages_until(until: Option<DateTime<Utc>>) {
+    if let Ok(mut cache) = cache().lock() {
+        cache.ages_until = until;
+    }
+}
+
+/// Whether the last built History view stopped matching the files it
+/// shows (a scrub, a restore or a new thumbnail replaced one from another
+/// thread) or the ages it says, since this was last asked. Polled while
+/// History is open, because the window is drawn again only for a message.
+pub(crate) fn history_view_turned_stale() -> bool {
+    cache()
+        .lock()
+        .is_ok_and(|mut cache| cache.turned_stale(Utc::now()))
+}
+
+/// A handle showing the first of `paths` that exists, as it is on disk
+/// now: the same handle while the file is unchanged, a new one (new id)
+/// once it was replaced.
+pub(crate) fn history_image(paths: [Option<PathBuf>; 2]) -> Option<Handle> {
+    let mut paths = paths.into_iter().flatten();
     match cache().lock() {
-        Ok(mut cache) => cache.handle(path),
-        Err(_) => Handle::from_path(path),
+        Ok(mut cache) => paths.find_map(|p| cache.existing(&p)),
+        Err(_) => paths.find(|p| p.exists()).map(Handle::from_path),
     }
 }
 
@@ -272,18 +316,60 @@ mod tests {
         assert!(cache.full_bytes <= 500, "{}", cache.full_bytes);
     }
 
+    impl HandleCache {
+        fn handle(&mut self, path: &Path) -> Handle {
+            self.existing(path)
+                .unwrap_or_else(|| Handle::from_path(path))
+        }
+    }
+
+    fn shown(path: &Path) -> Handle {
+        history_image([None, Some(path.to_path_buf())]).expect("the file exists")
+    }
+
+    /// An open History must be drawn again when a scrub replaces an image
+    /// under it, or it goes on showing the unredacted one.
+    #[test]
+    fn a_view_turns_stale_once_when_a_file_it_looked_for_or_an_age_changes() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let (png, thumb) = (dir.path().join("a.png"), dir.path().join("a.thumb.png"));
+        std::fs::write(&png, b"before").unwrap();
+        let mut cache = HandleCache::new(1000, 10);
+        let at = |s| DateTime::from_timestamp(s, 0).unwrap();
+        assert!(!cache.turned_stale(at(0)), "nothing was built");
+        let build = |cache: &mut HandleCache| {
+            cache.begin_build();
+            cache.ages_until = Some(at(61));
+            assert!(cache.existing(&thumb).is_none());
+            cache.existing(&png).expect("the file exists");
+        };
+        build(&mut cache);
+        assert!(!cache.turned_stale(at(60)));
+        assert!(cache.turned_stale(at(61)));
+        assert!(!cache.turned_stale(at(62)), "told once");
+        let staged = dir.path().join("stage");
+        std::fs::write(&staged, b"redacted").unwrap();
+        std::fs::rename(&staged, &png).unwrap();
+        assert!(cache.turned_stale(at(0)), "replaced");
+        assert!(!cache.turned_stale(at(0)), "told once");
+        build(&mut cache);
+        assert!(!cache.turned_stale(at(0)));
+        std::fs::write(&thumb, b"thumbnail").unwrap();
+        assert!(cache.turned_stale(at(0)), "the missing one appeared");
+    }
+
     #[test]
     fn a_replaced_file_gets_a_new_handle() {
         let dir = tempfile::TempDir::new().unwrap();
         let path = dir.path().join("x.png");
         std::fs::write(&path, b"before").unwrap();
-        let first = history_image_handle(&path);
-        assert_eq!(history_image_handle(&path).id(), first.id(), "unchanged");
+        let first = shown(&path);
+        assert_eq!(shown(&path).id(), first.id(), "unchanged");
         // A scrub renames a staged file over it.
         let staged = dir.path().join("x.stage.png");
         std::fs::write(&staged, b"after, redacted").unwrap();
         std::fs::rename(&staged, &path).unwrap();
-        let replaced = history_image_handle(&path);
+        let replaced = shown(&path);
         assert_ne!(replaced.id(), first.id());
         assert!(matches!(&replaced, Handle::Bytes(_, b) if b.as_ref() == b"after, redacted"));
         // The same path's id differs from the path-keyed handle readshot-gpui would

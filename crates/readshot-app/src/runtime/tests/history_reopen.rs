@@ -188,7 +188,7 @@ fn history_app() -> (
     store
         .save(&record, &readshot_core::encode_png(&ramp(40, 20)).unwrap())
         .unwrap();
-    app.history_records = store.list().unwrap();
+    app.history_records = store.list().unwrap().into();
     (dir, store, app, record)
 }
 
@@ -442,7 +442,7 @@ impl Interleaving {
                 &readshot_core::encode_png(&noise(seed, 40, 20)).unwrap(),
             )
             .unwrap();
-        self.app.history_records = self.store.list().unwrap();
+        self.app.history_records = self.store.list().unwrap().into();
         self.app.history_status = None;
         self.id = record.id;
         self.seed = seed;
@@ -998,7 +998,7 @@ fn noise_app() -> (
     store
         .save(&record, &readshot_core::encode_png(&img).unwrap())
         .unwrap();
-    app.history_records = store.list().unwrap();
+    app.history_records = store.list().unwrap().into();
     let mut ed = crate::editor::EditorSession::from_history(img.clone(), record.clone());
     let id = readshot_gpui::window::Id::unique();
     ed.window_id = Some(id);

@@ -28,13 +28,18 @@ pub mod log;
 pub mod magnifier;
 pub mod ocr_layout;
 pub mod ocr_text;
+pub(crate) mod par;
 pub mod png;
+mod png_strips;
 pub mod preferences;
 pub mod redact;
 pub mod render;
+pub mod resample;
 pub mod scroll_stitch;
 pub mod scrub;
 pub mod stamp;
+#[cfg(test)]
+pub(crate) mod test_images;
 pub mod text_lines;
 
 pub use annotation::{

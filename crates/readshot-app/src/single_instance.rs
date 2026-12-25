@@ -172,6 +172,22 @@ pub fn take_requests(dir: &Path) -> Vec<WakeRequest> {
     drain(dir)
 }
 
+/// Whether [`take_requests`] has anything to do in the registered mailbox:
+/// a request to read, or a temp file that may be stale.
+pub(crate) fn requests_waiting() -> bool {
+    MAILBOX.get().is_some_and(|dir| holds_requests(dir))
+}
+
+fn holds_requests(dir: &Path) -> bool {
+    std::fs::read_dir(dir).is_ok_and(|entries| {
+        entries.flatten().any(|e| {
+            let name = e.file_name();
+            let extension = Path::new(&name).extension();
+            extension.is_some_and(|e| e == REQUEST_EXT || e == "tmp")
+        })
+    })
+}
+
 /// The production delivery: the same queues the macOS AppleEvent
 /// handlers fill.
 pub fn deliver(request: WakeRequest) {
@@ -310,7 +326,9 @@ mod tests {
             acquire(dir.path(), Some(&url)).unwrap(),
             Instance::Secondary
         ));
+        assert!(holds_requests(dir.path()));
         assert_eq!(drain(dir.path()), vec![WakeRequest::Reopen, url]);
+        assert!(!holds_requests(dir.path()));
         assert_eq!(drain(dir.path()), Vec::new(), "each is taken once");
         drop(first);
     }

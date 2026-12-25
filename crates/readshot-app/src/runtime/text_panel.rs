@@ -234,9 +234,6 @@ pub(crate) fn request_text_recognition(state: &mut App) -> Task<Message> {
     }
     let session = ed.session_id;
     let (history_record, history_cut) = recognition_history_target(ed);
-    // Only a shared handle here: the full-size pixel copy the engine
-    // takes ownership of (~80 MB on a 5K capture) is made in the task,
-    // off the UI thread.
     let part_image = std::sync::Arc::clone(&part.image);
     let part_id = part.id;
     let languages = state.preferences.ocr_languages.clone();
@@ -244,7 +241,7 @@ pub(crate) fn request_text_recognition(state: &mut App) -> Task<Message> {
     Task::perform(
         async move {
             let req = readshot_ocr::OCRRequest {
-                image: image::RgbaImage::clone(&part_image),
+                image: part_image,
                 languages,
                 use_language_correction: true,
             };

@@ -12,7 +12,7 @@ pub(super) fn on_status_tick(state: &mut App) -> Task<Message> {
     // !status_is_in_progress()`) actually stops firing once a
     // toast has expired. Previously the dismissal only happened
     // locally in `editor_view`, which can't clear `ed.status`, so
-    // the 1 Hz tick + redraw ran for the entire life of the
+    // the tick + redraw ran for the entire life of the
     // editor window. An armed Discard is sticky: it waits for
     // Keep Editing, Discard or the next edit (WCAG 2.2.1).
     if let Some(ed) = state.editor.as_mut() {

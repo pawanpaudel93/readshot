@@ -213,7 +213,7 @@ fn app_with_two_saved_records() -> (
     store.save(&newer, b"png").unwrap();
     let history: Arc<dyn HistoryStore> = store.clone();
     let mut app = build_app_with_history(Arc::new(FakePermissions::granted()), history);
-    app.history_records = vec![newer.clone(), older.clone()];
+    app.history_records = vec![newer.clone(), older.clone()].into();
     app.history_selected_id = Some(newer.id);
     (dir, store, app, newer, older)
 }

@@ -124,7 +124,44 @@ pub struct Flattened {
     height: u32,
 }
 
+/// A document image shared as a GUI image handle's pixels.
+struct SharedPixels(Arc<RgbaImage>);
+
+impl AsRef<[u8]> for SharedPixels {
+    fn as_ref(&self) -> &[u8] {
+        self.0.as_raw()
+    }
+}
+
+impl From<RgbaImage> for Flattened {
+    fn from(image: RgbaImage) -> Self {
+        Self::new(image)
+    }
+}
+
+/// Shows `image` as it is, sharing its pixels.
+impl From<Arc<RgbaImage>> for Flattened {
+    fn from(image: Arc<RgbaImage>) -> Self {
+        let (width, height) = image.dimensions();
+        let pixels = readshot_gpui::widget::image::Bytes::from_owner(SharedPixels(image));
+        Self {
+            handle: readshot_gpui::widget::image::Handle::from_rgba(width, height, pixels),
+            width,
+            height,
+        }
+    }
+}
+
 impl Flattened {
+    /// `drawn` rendered over `base`. With nothing to draw it shares
+    /// `base`'s own pixels: a capture just opened isn't held twice.
+    pub fn render(base: &Arc<RgbaImage>, drawn: &[Annotation]) -> Self {
+        if !readshot_core::render::renders_unchanged(base, drawn) {
+            return Self::new(render(base, drawn));
+        }
+        Arc::clone(base).into()
+    }
+
     /// Take `image`'s pixels (no copy).
     pub fn new(image: RgbaImage) -> Self {
         let (width, height) = image.dimensions();
@@ -198,12 +235,12 @@ fn same_geometry(a: &Arc<DocGeometry>, b: &Arc<DocGeometry>) -> bool {
 }
 
 impl EditorState {
-    pub fn new(base: RgbaImage) -> Self {
+    pub fn new(base: impl Into<Arc<RgbaImage>>) -> Self {
         Self::with_annotations(base, Vec::new())
     }
 
-    pub fn with_annotations(base: RgbaImage, annotations: Vec<Annotation>) -> Self {
-        let base = Arc::new(base);
+    pub fn with_annotations(base: impl Into<Arc<RgbaImage>>, annotations: Vec<Annotation>) -> Self {
+        let base = base.into();
         let geometry = Arc::new(DocGeometry::original(Arc::clone(&base)));
         Self {
             base,
@@ -545,14 +582,17 @@ impl EditorState {
     /// The flattened image of the present as a display handle sharing
     /// the cached pixels, rendered here when there is none.
     pub fn flattened_handle(&mut self) -> readshot_gpui::widget::image::Handle {
+        self.flattened().handle()
+    }
+
+    /// The flattened image of the present, shared (no copy), rendered here
+    /// when there is none. For an output that is made on a worker: copying
+    /// the pixels out ([`Self::flatten`]) can wait until it runs.
+    pub fn flattened(&mut self) -> Flattened {
         if self.flattened_cache.is_none() {
-            let img = self.render_present();
-            self.flattened_cache = Some(Flattened::new(img));
+            self.flattened_cache = Some(Flattened::render(&self.base, &self.drawn_annotations()));
         }
-        self.flattened_cache
-            .as_ref()
-            .map(Flattened::handle)
-            .expect("filled above")
+        self.flattened_cache.clone().expect("filled above")
     }
 
     /// Whether a snapshot preview (slider drag) is open.
@@ -606,7 +646,7 @@ impl EditorState {
         &mut self,
         ops: &[DocOp],
         base: Arc<RgbaImage>,
-        flat: RgbaImage,
+        flat: impl Into<Flattened>,
     ) -> Result<bool, GeometryError> {
         if self.preview_baseline.is_some() {
             return Ok(false);
@@ -618,7 +658,7 @@ impl EditorState {
         history.doc().geometry.validate()?;
         self.history = history;
         let geometry = Arc::clone(&self.history.doc().geometry);
-        self.install_base(geometry, base, flat);
+        self.install_base(geometry, base, flat.into());
         Ok(true)
     }
 
@@ -629,12 +669,12 @@ impl EditorState {
         &mut self,
         base: &Arc<RgbaImage>,
         annotations: &[Annotation],
-        flat: RgbaImage,
+        flat: impl Into<Flattened>,
     ) -> bool {
         if !Arc::ptr_eq(base, &self.base) || self.history.current() != annotations {
             return false;
         }
-        self.flattened_cache = Some(Flattened::new(flat));
+        self.flattened_cache = Some(flat.into());
         true
     }
 
@@ -906,17 +946,17 @@ impl EditorState {
         &mut self,
         snapshot: Snapshot,
         base: Arc<RgbaImage>,
-        flattened: RgbaImage,
+        flattened: impl Into<Flattened>,
     ) -> Result<(), GeometryError> {
         snapshot.doc.geometry.validate()?;
         self.open_snapshot_preview();
         let geometry = Arc::clone(&snapshot.doc.geometry);
         self.history.replace_present_snapshot(snapshot);
-        self.install_base(geometry, base, flattened);
+        self.install_base(geometry, base, flattened.into());
         Ok(())
     }
 
-    fn install_base(&mut self, geometry: Arc<DocGeometry>, base: Arc<RgbaImage>, flat: RgbaImage) {
+    fn install_base(&mut self, geometry: Arc<DocGeometry>, base: Arc<RgbaImage>, flat: Flattened) {
         debug_assert_eq!(base.dimensions(), geometry.size());
         if Arc::ptr_eq(&base, &self.base) {
             self.base_geometry = geometry;
@@ -925,7 +965,7 @@ impl EditorState {
         }
         self.trim_bases();
         self.clamp_selection();
-        self.flattened_cache = Some(Flattened::new(flat));
+        self.flattened_cache = Some(flat);
     }
 
     /// Move to `next` as one undo step; annotations follow their parts.

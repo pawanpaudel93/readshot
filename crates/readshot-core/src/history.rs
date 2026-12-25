@@ -523,6 +523,35 @@ pub struct HistoryIndexEntry {
 pub trait HistoryStore: Send + Sync {
     fn save(&self, record: &CaptureRecord, png: &[u8]) -> Result<(), HistoryError>;
     fn list(&self) -> Result<Vec<CaptureRecord>, HistoryError>;
+    /// The newest `limit` records: [`Self::list`] cut short, reading only
+    /// what it returns.
+    fn recent(&self, limit: usize) -> Result<Vec<CaptureRecord>, HistoryError> {
+        let mut records = self.list()?;
+        records.truncate(limit);
+        Ok(records)
+    }
+    /// Record `id` as [`Self::list`] serves it, `None` when it isn't there.
+    fn get(&self, id: Uuid) -> Result<Option<CaptureRecord>, HistoryError> {
+        Ok(self.list()?.into_iter().find(|r| r.id == id))
+    }
+    /// The newest `limit` records that match the lowercase query `q`
+    /// ([`record_matches_query`]).
+    fn search(&self, q: &str, limit: usize) -> Result<Vec<CaptureRecord>, HistoryError> {
+        let mut records = self.list()?;
+        records.retain(|r| record_matches_query(r, q));
+        records.truncate(limit);
+        Ok(records)
+    }
+    /// The records withheld until their redaction is finished
+    /// ([`CaptureRecord::scrub_pending`]).
+    fn pending_scrubs(&self) -> Result<Vec<Uuid>, HistoryError> {
+        let records = self.list()?;
+        Ok(records
+            .iter()
+            .filter(|r| r.scrub_pending)
+            .map(|r| r.id)
+            .collect())
+    }
     fn apply_retention(
         &self,
         policy: HistoryRetention,
@@ -704,6 +733,16 @@ pub fn thumbnail_png_from_bytes(png: &[u8]) -> Option<Vec<u8>> {
     let img = image::load_from_memory(png).ok()?.to_rgba8();
     thumbnail_png(&img)
 }
+
+/// Most threads reading sidecars at once ([`FsHistoryStore::load_entries`]).
+const MAX_LOAD_THREADS: usize = 8;
+/// Fewer entries than this per thread aren't worth starting one for.
+const MIN_ENTRIES_PER_THREAD: usize = 32;
+/// How many entries a thread takes at a time.
+const LOAD_BLOCK: usize = 32;
+/// How many entries a search reads before it first checks whether it has
+/// enough.
+const SEARCH_STEP: usize = 256;
 
 /// Staging files older than this are leftovers of a crash.
 const STALE_STAGING_AGE: std::time::Duration = std::time::Duration::from_secs(10 * 60);
@@ -917,24 +956,36 @@ impl FsHistoryStore {
             .join(format!("{}.thumb.png", record.id))
     }
 
-    /// Remove every staging file of `record` (`<id>.*.stage*.png`, and
+    /// Remove every staging file of `records` (`<id>.*.stage*.png`, and
     /// `write_atomic` temps `<id>.*.tmp.*`): a crash can leave one holding
     /// unredacted bytes or OCR text, and a deleted or pruned record must
-    /// not keep any of its data on disk.
-    fn remove_staging_for(&self, record: &CaptureRecord) {
-        let abs_png = self.root.join(Self::png_path(record));
-        let Some(dir) = abs_png.parent() else {
-            return;
-        };
-        let Ok(files) = fs::read_dir(dir) else {
-            return;
-        };
-        let prefix = format!("{}.", record.id);
-        for file in files.flatten() {
-            let name = file.file_name();
-            let name = name.to_string_lossy();
-            if is_leftover_write(&name) && name.starts_with(&prefix) {
-                let _ = fs::remove_file(file.path());
+    /// not keep any of its data on disk. Each folder is read once, however
+    /// many of its records go; one that resolves outside the root (a
+    /// symlinked `YYYY/MM`) is left alone.
+    fn remove_staging_of(&self, records: &[CaptureRecord]) {
+        use std::collections::{HashMap, HashSet};
+        let mut folders: HashMap<PathBuf, HashSet<String>> = HashMap::new();
+        for record in records {
+            let abs_png = self.root.join(Self::png_path(record));
+            if let Some(dir) = abs_png.parent() {
+                let ids = folders.entry(dir.to_path_buf()).or_default();
+                ids.insert(record.id.to_string());
+            }
+        }
+        for (dir, ids) in folders {
+            if !self.resolves_inside_root(&dir.join("any")) {
+                continue;
+            }
+            let Ok(files) = fs::read_dir(dir) else {
+                continue;
+            };
+            for file in files.flatten() {
+                let name = file.file_name();
+                let name = name.to_string_lossy();
+                let of_these = || name.split_once('.').is_some_and(|(id, _)| ids.contains(id));
+                if is_leftover_write(&name) && of_these() {
+                    let _ = fs::remove_file(file.path());
+                }
             }
         }
     }
@@ -1317,8 +1368,9 @@ impl FsHistoryStore {
         r
     }
 
-    /// Remove a deleted record's thumbnail and staging files, unless their
-    /// directory resolves outside the root (a symlinked `YYYY/MM`).
+    /// Remove a deleted record's thumbnail and set-aside image, unless their
+    /// directory resolves outside the root (a symlinked `YYYY/MM`). Its
+    /// staging files: [`Self::remove_staging_of`].
     fn remove_derived_files(&self, record: &CaptureRecord) {
         let thumb = self.root.join(Self::thumbnail_path(record));
         if !self.resolves_inside_root(&thumb) {
@@ -1331,7 +1383,6 @@ impl FsHistoryStore {
         }
         let _ = fs::remove_file(thumb);
         self.drop_withheld(record);
-        self.remove_staging_for(record);
     }
 
     /// Whether `path`'s directory, with every symlink resolved, is still
@@ -1358,6 +1409,156 @@ impl FsHistoryStore {
     /// Absolute path of a record's thumbnail under `root`.
     pub fn abs_thumbnail_path(root: &Path, record: &CaptureRecord) -> PathBuf {
         root.join(Self::thumbnail_path(record))
+    }
+
+    fn entries_newest_first(&self) -> Result<Vec<HistoryIndexEntry>, HistoryError> {
+        let mut entries = self.read_index()?.records;
+        entries.sort_by_key(|e| std::cmp::Reverse(e.captured_at));
+        Ok(entries)
+    }
+
+    /// The newest `limit` records that `keep` accepts, reading `step`
+    /// index entries, then twice as many each time, until there are enough.
+    fn load_newest(
+        &self,
+        limit: usize,
+        mut step: usize,
+        keep: impl Fn(&CaptureRecord) -> bool + Sync,
+    ) -> Result<Vec<CaptureRecord>, HistoryError> {
+        let entries = self.entries_newest_first()?;
+        let (mut out, mut rest) = (Vec::new(), entries.as_slice());
+        while out.len() < limit && !rest.is_empty() {
+            let (now, later) = rest.split_at(step.clamp(1, rest.len()));
+            out.extend(self.load_entries(now, &keep));
+            rest = later;
+            step = step.saturating_mul(2);
+        }
+        out.truncate(limit);
+        Ok(out)
+    }
+
+    /// The records of `entries` that `keep` accepts, in the same order, as
+    /// they may be served ([`Self::load_entry`]). Many are read on several
+    /// threads: opening and parsing a sidecar each is what listing costs.
+    /// Missing thumbnails of all of them are made afterwards, one by one: a
+    /// decoded capture is large.
+    fn load_entries(
+        &self,
+        entries: &[HistoryIndexEntry],
+        keep: impl Fn(&CaptureRecord) -> bool + Sync,
+    ) -> Vec<CaptureRecord> {
+        let load = |entries: &[HistoryIndexEntry]| {
+            let mut kept = Vec::new();
+            let mut bare = Vec::new();
+            for entry in entries {
+                let Some((record, png_abs)) = self.load_entry(entry) else {
+                    continue;
+                };
+                if !self.root.join(Self::thumbnail_path(&record)).exists() {
+                    let mut paths = Self::record_for_paths(entry);
+                    (paths.id, paths.captured_at) = (record.id, record.captured_at);
+                    bare.push((paths, png_abs));
+                }
+                if keep(&record) {
+                    kept.push(record);
+                }
+            }
+            (kept, bare)
+        };
+        let threads = std::thread::available_parallelism()
+            .map_or(1, |n| n.get())
+            .min(MAX_LOAD_THREADS)
+            .min(entries.len() / MIN_ENTRIES_PER_THREAD);
+        let (kept, bare) = if threads < 2 {
+            load(entries)
+        } else {
+            let blocks: Vec<_> = entries.chunks(LOAD_BLOCK).collect();
+            let next = std::sync::atomic::AtomicUsize::new(0);
+            let work = || {
+                let mut done = Vec::new();
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(block) = blocks.get(i) else {
+                        return done;
+                    };
+                    done.push((i, load(block)));
+                }
+            };
+            let mut done = std::thread::scope(|s| {
+                // This thread works too, so the rest is read even where no
+                // other could be started.
+                let helpers: Vec<_> = (1..threads)
+                    .filter_map(|_| std::thread::Builder::new().spawn_scoped(s, work).ok())
+                    .collect();
+                let mut done = work();
+                for helper in helpers {
+                    match helper.join() {
+                        Ok(part) => done.extend(part),
+                        Err(panic) => std::panic::resume_unwind(panic),
+                    }
+                }
+                done
+            });
+            done.sort_unstable_by_key(|(i, _)| *i);
+            let (mut kept, mut bare) = (Vec::new(), Vec::new());
+            for (_, (k, b)) in done {
+                kept.extend(k);
+                bare.extend(b);
+            }
+            (kept, bare)
+        };
+        for (record, png_abs) in &bare {
+            self.backfill_thumbnail_from_png_path(record, png_abs);
+        }
+        kept
+    }
+
+    /// One index entry's record as it may be served, and its image's path.
+    /// `None` when there is nothing to serve: a path leaving the root, or a
+    /// sidecar that is gone or can't be parsed.
+    fn load_entry(&self, entry: &HistoryIndexEntry) -> Option<(CaptureRecord, PathBuf)> {
+        // Validate the stored relative paths before joining them to the
+        // root: reject absolute paths and any `..`/root/prefix component so
+        // a tampered or corrupt index can't make list / thumbnail I/O touch
+        // files outside the history directory.
+        let (Some(json_abs), Some(png_abs)) = (
+            safe_relative_join(&self.root, &entry.json_path),
+            safe_relative_join(&self.root, &entry.png_path),
+        ) else {
+            tracing::warn!(
+                target: crate::log::cat::HISTORY,
+                "skipping history index entry {} whose stored path escapes the history root",
+                entry.id
+            );
+            return None;
+        };
+        // Skip orphaned index entries — the file was deleted by the user or
+        // a torn write left the index ahead of the data.
+        let content = fs::read_to_string(&json_abs).ok()?;
+        let mut record = match serde_json::from_str::<CaptureRecord>(&content) {
+            Ok(record) => record,
+            Err(e) => {
+                // Not served (it may be a scrubbed record): skipped, logged.
+                tracing::warn!(
+                    target: crate::log::cat::HISTORY,
+                    "skipping history record {} whose sidecar can't be parsed: {e}",
+                    entry.id
+                );
+                return None;
+            }
+        };
+        // Written by an older build: migrated before it is served, so its
+        // old text never leaves this function (`None`: deleted meanwhile).
+        if migrate_legacy_record(&mut record) {
+            record = self.migrate_on_disk(&record)?;
+        }
+        // A withheld record (scrub pending) is served without its text (and
+        // has no image at its path, so nothing to backfill) until its
+        // redacted image lands.
+        if record.scrub_pending {
+            record.ocr_text = None;
+        }
+        Some((record, png_abs))
     }
 
     fn backfill_thumbnail_from_png_path(&self, record: &CaptureRecord, png_path: &Path) {
@@ -1587,12 +1788,13 @@ impl HistoryStore for FsHistoryStore {
                 for file in files.flatten() {
                     let name = file.file_name();
                     let name = name.to_string_lossy();
-                    let staging = is_leftover_write(&name);
-                    let stale = file
-                        .metadata()
-                        .and_then(|m| m.modified())
-                        .is_ok_and(|t| t < cutoff);
-                    if staging && stale {
+                    // The name first: only a leftover's age is looked up.
+                    let stale = is_leftover_write(&name)
+                        && file
+                            .metadata()
+                            .and_then(|m| m.modified())
+                            .is_ok_and(|t| t < cutoff);
+                    if stale {
                         let _ = fs::remove_file(file.path());
                     }
                 }
@@ -1601,66 +1803,34 @@ impl HistoryStore for FsHistoryStore {
     }
 
     fn list(&self) -> Result<Vec<CaptureRecord>, HistoryError> {
-        let index = self.read_index()?;
-        let mut entries = index.records;
-        // Newest first.
-        entries.sort_by_key(|e| std::cmp::Reverse(e.captured_at));
+        Ok(self.load_entries(&self.entries_newest_first()?, |_| true))
+    }
 
-        let mut out = Vec::with_capacity(entries.len());
-        for entry in entries {
-            // Validate the stored relative paths before joining them to
-            // the root: reject absolute paths and any `..`/root/prefix
-            // component so a tampered or corrupt index can't make list /
-            // thumbnail I/O touch files outside the history directory.
-            let (Some(json_abs), Some(png_abs)) = (
-                safe_relative_join(&self.root, &entry.json_path),
-                safe_relative_join(&self.root, &entry.png_path),
-            ) else {
-                tracing::warn!(
-                    target: crate::log::cat::HISTORY,
-                    "skipping history index entry {} whose stored path escapes the history root",
-                    entry.id
-                );
-                continue;
-            };
-            // Skip orphaned index entries — the file was deleted by the
-            // user or a torn write left the index ahead of the data.
-            if !json_abs.exists() {
-                continue;
-            }
-            let content = match fs::read_to_string(&json_abs) {
-                Ok(c) => c,
-                Err(_) => continue,
-            };
-            let parsed = serde_json::from_str::<CaptureRecord>(&content);
-            if let Err(e) = &parsed {
-                // Not served (it may be a scrubbed record): skipped, logged.
-                tracing::warn!(
-                    target: crate::log::cat::HISTORY,
-                    "skipping history record {} whose sidecar can't be parsed: {e}",
-                    entry.id
-                );
-            }
-            if let Ok(mut record) = parsed {
-                // Written by an older build: migrated before it is
-                // served, so its old text never leaves this function.
-                if migrate_legacy_record(&mut record) {
-                    match self.migrate_on_disk(&record) {
-                        Some(stored) => record = stored,
-                        None => continue, // deleted meanwhile
-                    }
-                }
-                // A withheld record (scrub pending) is served without its
-                // text (and has no image at its path, so nothing to
-                // backfill) until its redacted image lands.
-                if record.scrub_pending {
-                    record.ocr_text = None;
-                }
-                self.backfill_thumbnail_from_png_path(&record, &png_abs);
-                out.push(record);
-            }
+    fn recent(&self, limit: usize) -> Result<Vec<CaptureRecord>, HistoryError> {
+        self.load_newest(limit, limit, |_| true)
+    }
+
+    fn get(&self, id: Uuid) -> Result<Option<CaptureRecord>, HistoryError> {
+        let mut entries = self.entries_newest_first()?;
+        entries.retain(|e| e.id == id);
+        match self
+            .load_entries(&entries, |r| r.id == id)
+            .into_iter()
+            .next()
+        {
+            Some(record) => Ok(Some(record)),
+            // Not under its own index entry: as `list` has it, if at all.
+            None => Ok(self.list()?.into_iter().find(|r| r.id == id)),
         }
-        Ok(out)
+    }
+
+    fn search(&self, q: &str, limit: usize) -> Result<Vec<CaptureRecord>, HistoryError> {
+        self.load_newest(limit, SEARCH_STEP, |r| record_matches_query(r, q))
+    }
+
+    fn pending_scrubs(&self) -> Result<Vec<Uuid>, HistoryError> {
+        let pending = self.load_entries(&self.entries_newest_first()?, |r| r.scrub_pending);
+        Ok(pending.iter().map(|r| r.id).collect())
     }
 
     fn apply_retention(
@@ -1694,9 +1864,22 @@ impl HistoryStore for FsHistoryStore {
             }
         };
 
+        // Nothing to drop (every save under Unlimited, most under the
+        // others): the index on disk is already right.
+        if kept.len() == index.records.len() {
+            return Ok(());
+        }
+
         // Anything not in `kept` is removed from disk. ID-based filtering
         // tolerates duplicate `captured_at` values.
         let kept_ids: std::collections::HashSet<Uuid> = kept.iter().map(|e| e.id).collect();
+        let dropped: Vec<CaptureRecord> = index
+            .records
+            .iter()
+            .filter(|e| !kept_ids.contains(&e.id))
+            .map(Self::record_for_paths)
+            .collect();
+        self.remove_staging_of(&dropped);
         for entry in &index.records {
             if !kept_ids.contains(&entry.id) {
                 if let Some(why) = self.removal_refused(entry) {
@@ -1708,24 +1891,9 @@ impl HistoryStore for FsHistoryStore {
                         entry.id
                     );
                 }
-                let record_for_path = CaptureRecord {
-                    id: entry.id,
-                    captured_at: entry.captured_at,
-                    width_px: 0,
-                    height_px: 0,
-                    display_id: String::new(),
-                    ocr_text: None,
-                    annotation_model: Vec::new(),
-                    redacted: false,
-                    redactions: Vec::new(),
-                    redactions_complete: false,
-                    scrub_pending: false,
-                    pending_image: None,
-                    geometry_id: None,
-                };
                 // Image files (a set-aside unredacted copy among them)
                 // before the sidecar: a crash between leaves none behind.
-                self.remove_derived_files(&record_for_path);
+                self.remove_derived_files(&Self::record_for_paths(entry));
                 self.remove_entry_files(entry);
             }
         }
@@ -1956,6 +2124,7 @@ impl HistoryStore for FsHistoryStore {
         };
         // Image files (a set-aside unredacted copy among them) before the
         // sidecar: a crash between leaves none behind.
+        self.remove_staging_of(std::slice::from_ref(&record_for_path));
         self.remove_derived_files(&record_for_path);
         self.remove_entry_files(&entry);
         index.updated_at = Some(Utc::now());
@@ -2020,6 +2189,38 @@ fn remove_if_exists(path: &Path) -> Result<(), HistoryError> {
     }
 }
 
+/// `text.to_lowercase()`, several times faster for what captures hold:
+/// mostly ASCII with a few other characters (a dash, a curly quote, an
+/// accent). std walks the text character by character from the first of
+/// those on; here the ASCII runs between them stay on the quick path.
+fn lowercase(text: &str) -> String {
+    // The one letter whose lowercase depends on its neighbours (ς or σ).
+    if text.contains('Σ') {
+        return text.to_lowercase();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while !rest.is_empty() {
+        let ascii: usize = rest
+            .as_bytes()
+            .chunks(32)
+            .take_while(|chunk| chunk.is_ascii())
+            .map(<[u8]>::len)
+            .sum();
+        let tail = &rest.as_bytes()[ascii..];
+        let run = ascii + tail.iter().take_while(|b| b.is_ascii()).count();
+        let start = out.len();
+        out.push_str(&rest[..run]);
+        out[start..].make_ascii_lowercase();
+        let mut others = rest[run..].chars();
+        if let Some(c) = others.next() {
+            out.extend(c.to_lowercase());
+        }
+        rest = others.as_str();
+    }
+    out
+}
+
 /// True when `record` matches the lowercase search query `q`. Tries
 /// the OCR text, the display id, the pixel dimensions, and the
 /// timestamp formatted in the local zone — the latter lets users
@@ -2031,7 +2232,7 @@ fn remove_if_exists(path: &Path) -> Result<(), HistoryError> {
 /// OCR text and a UTC-formatted timestamp).
 pub fn record_matches_query(record: &CaptureRecord, q: &str) -> bool {
     if let Some(ocr) = record.ocr_text.as_deref() {
-        if ocr.to_lowercase().contains(q) {
+        if lowercase(ocr).contains(q) {
             return true;
         }
     }
@@ -2482,6 +2683,106 @@ mod tests {
         std::fs::remove_file(s.root().join(&rel_json)).unwrap();
         let list = s.list().unwrap();
         assert!(list.is_empty());
+    }
+
+    #[test]
+    fn lowercase_is_the_standard_one_for_every_character() {
+        // Each character alone among ASCII, at every offset in a chunk.
+        let mut text = String::new();
+        for (i, c) in ('\0'..=char::MAX).filter(|c| *c != 'Σ').enumerate() {
+            text.push(c);
+            text.push_str(&"The QUICK, brown FOX jumped over 42 dogs"[..i % 41]);
+        }
+        assert!(lowercase(&text) == text.to_lowercase());
+        for text in ["", "A", "É", "ABC", "ΣΟΦΟΣ ΟΔΟΣ.", "Aİ", "日本語 OCR", "ÀB"] {
+            assert_eq!(lowercase(text), text.to_lowercase());
+        }
+    }
+
+    /// Enough records to be read on several threads, some of which must not
+    /// be served as stored: every way of reading them gives the same ones,
+    /// newest first.
+    #[test]
+    fn every_way_of_reading_serves_the_same_records() {
+        let (_dir, s) = store();
+        let n = 5 * MIN_ENTRIES_PER_THREAD;
+        let mut index = s.read_index().unwrap();
+        let mut served = Vec::new();
+        for i in 0..n {
+            let at = Utc.with_ymd_and_hms(2026, 1 + (i % 3) as u32, 1, 0, 0, 0);
+            let mut r = record_at(at.unwrap() + Duration::seconds(i as i64));
+            r.ocr_text = Some(format!("Secret {i}"));
+            let mut expected = Some(r.clone());
+            match i % 10 {
+                // Withheld: listed, without its text.
+                3 => {
+                    (r.redacted, r.redactions_complete, r.scrub_pending) = (true, true, true);
+                    expected = Some(CaptureRecord {
+                        ocr_text: None,
+                        ..r.clone()
+                    });
+                }
+                // Redacted by an older build: its text is dropped.
+                5 => {
+                    r.redacted = true;
+                    expected = Some(CaptureRecord {
+                        ocr_text: None,
+                        ..r.clone()
+                    });
+                }
+                // An unreadable sidecar, and one that is gone.
+                7 | 8 => expected = None,
+                _ => {}
+            }
+            let (png_path, json_path) = FsHistoryStore::record_paths(&r);
+            let json = s.root().join(&json_path);
+            fs::create_dir_all(json.parent().unwrap()).unwrap();
+            if i % 10 != 8 {
+                let mut text = serde_json::to_string_pretty(&r).unwrap();
+                if i % 10 == 7 {
+                    text.truncate(text.len() / 2);
+                }
+                fs::write(&json, text).unwrap();
+            }
+            index.records.push(HistoryIndexEntry {
+                id: r.id,
+                captured_at: r.captured_at,
+                png_path,
+                json_path,
+            });
+            served.extend(expected);
+        }
+        s.write_index(&index).unwrap();
+        served.sort_by_key(|r| std::cmp::Reverse(r.captured_at));
+
+        assert_eq!(s.list().unwrap(), served);
+        for limit in [0, 1, 20, n + 1] {
+            let newest = &served[..limit.min(served.len())];
+            assert_eq!(s.recent(limit).unwrap(), newest, "{limit}");
+        }
+        let with_text: Vec<_> = served.iter().filter(|r| r.ocr_text.is_some()).collect();
+        assert!(s.search("secret", n).unwrap().iter().eq(with_text.clone()));
+        assert!(s
+            .search("secret", 9)
+            .unwrap()
+            .iter()
+            .eq(with_text[..9].to_vec()));
+        for entry in &index.records {
+            let expected = served.iter().find(|r| r.id == entry.id);
+            assert_eq!(s.get(entry.id).unwrap().as_ref(), expected);
+        }
+        assert_eq!(s.get(Uuid::new_v4()).unwrap(), None);
+        let pending: Vec<_> = served.iter().filter(|r| r.scrub_pending).collect();
+        assert!(s
+            .pending_scrubs()
+            .unwrap()
+            .iter()
+            .eq(pending.iter().map(|r| &r.id)));
+        // The older build's text is gone from disk too, not only unserved.
+        for r in served.iter().filter(|r| r.redacted && !r.scrub_pending) {
+            let json = fs::read_to_string(s.root().join(FsHistoryStore::json_path(r))).unwrap();
+            assert!(!json.contains("Secret"));
+        }
     }
 
     #[test]

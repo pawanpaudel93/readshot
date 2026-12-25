@@ -14,7 +14,7 @@ use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use crate::element::{Element, Ui};
 use crate::frame::{Draw, Root};
 use crate::geometry::{Point, Size};
-use crate::subscription::{HostEvent, Source, Subscription};
+use crate::subscription::{HostEvent, Source, Subscription, Wait};
 use crate::task::{Action, Task};
 use crate::theme::{self, Base, Theme};
 use crate::widget::operation::ScrollTo;
@@ -236,15 +236,20 @@ impl<S: 'static, M: Send + 'static> Shell<S, M> {
         for source in sources {
             match source {
                 Source::Listen(l) => listeners.push(l),
-                Source::Every { key, period, tick } => {
+                Source::Repeat { key, wait, tick } => {
                     let timer = before.remove(&key).unwrap_or_else(|| {
                         let shell = Rc::downgrade(self);
                         app.spawn(async move |cx: &mut AsyncApp| loop {
-                            cx.background_executor().timer(period).await;
+                            match wait {
+                                Wait::Period(p) => cx.background_executor().timer(p).await,
+                                Wait::Signal(s) => s.wait().await,
+                            }
                             let Some(shell) = shell.upgrade() else {
                                 return;
                             };
-                            cx.update(|app| shell.send(tick(), app));
+                            if let Some(m) = tick() {
+                                cx.update(|app| shell.send(m, app));
+                            }
                         })
                     });
                     timers.insert(key, timer);

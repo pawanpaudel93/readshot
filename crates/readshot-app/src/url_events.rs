@@ -43,6 +43,11 @@ pub fn deliver_url_string(raw: &str) -> Result<(), UrlParseError> {
     Ok(())
 }
 
+/// Whether [`drain_actions`] would return any.
+pub(crate) fn actions_waiting() -> bool {
+    queue().lock().is_ok_and(|actions| !actions.is_empty())
+}
+
 /// Drain every queued action in delivery order.
 pub fn drain_actions() -> Vec<UrlAction> {
     let mut guard = queue().lock().expect("url event queue poisoned");

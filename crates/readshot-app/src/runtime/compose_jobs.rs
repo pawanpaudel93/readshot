@@ -85,7 +85,7 @@ pub(crate) fn compose_with(next: Snapshot, base: Option<Arc<image::RgbaImage>>) 
         next.doc.geometry.compose()
     });
     let drawn = next.doc.geometry.cover_redactions(&next.annotations);
-    let flattened = readshot_core::render(&base, &drawn);
+    let flattened = readshot_ui::editor::Flattened::render(&base, &drawn);
     ComposedDoc {
         next,
         base,
@@ -704,11 +704,7 @@ fn land_flatten(ed: &mut EditorSession, request: ComposeRequest, doc: Option<Com
             .install_flattened(&base, &next.annotations, flattened);
         ed.model.flattened_handle()
     } else {
-        readshot_gpui::widget::image::Handle::from_rgba(
-            flattened.width(),
-            flattened.height(),
-            flattened.into_raw(),
-        )
+        flattened.handle()
     };
     let current = next.annotations == wanted;
     ed.set_display(handle, ShownImage::of(base, next.annotations));
@@ -739,12 +735,8 @@ fn render_display_now(ed: &mut EditorSession) {
     let handle = if wanted == ed.model.annotations() {
         ed.model.flattened_handle()
     } else {
-        let flat = readshot_core::render(&base, &ed.model.geometry().cover_redactions(&wanted));
-        readshot_gpui::widget::image::Handle::from_rgba(
-            flat.width(),
-            flat.height(),
-            flat.into_raw(),
-        )
+        let drawn = ed.model.geometry().cover_redactions(&wanted);
+        readshot_ui::editor::Flattened::render(&base, &drawn).handle()
     };
     ed.set_display(handle, ShownImage::of(base, wanted));
 }

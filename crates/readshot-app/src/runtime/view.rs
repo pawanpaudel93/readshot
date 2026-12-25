@@ -841,6 +841,8 @@ fn scroll_hud_footer<'a>(
 const HISTORY_LIST_WIDTH: f32 = 340.0;
 const HISTORY_THUMB_W: f32 = 64.0;
 const HISTORY_THUMB_H: f32 = 40.0;
+/// The thumbnail is taller than the two lines beside it.
+const HISTORY_ROW_H: f32 = HISTORY_THUMB_H + 2.0 * SP2;
 /// Below this detail-pane width the action row splits into two lines.
 const HISTORY_ACTIONS_STACK_BELOW: f32 = 400.0;
 
@@ -904,6 +906,26 @@ pub(crate) fn history_age_label(
     } else {
         at.format("%b %-d, %Y").to_string()
     }
+}
+
+/// Until when [`history_age_label`] goes on saying what it says at `now`.
+/// At most an hour, so a clock change is caught up with.
+fn history_age_until(
+    at: chrono::DateTime<chrono::Local>,
+    now: chrono::DateTime<chrono::Local>,
+) -> chrono::DateTime<chrono::Local> {
+    use chrono::Duration;
+    let into_day = now.time() - chrono::NaiveTime::MIN;
+    let mut left = (Duration::days(1) - into_day).min(Duration::hours(1));
+    if at.date_naive() == now.date_naive() {
+        let age = now - at;
+        let next = match age.num_minutes().max(0) {
+            mins @ 0..60 => Duration::minutes(mins + 1),
+            mins => Duration::hours(mins / 60 + 1),
+        };
+        left = left.min(next - age);
+    }
+    now + left
 }
 
 /// First non-blank OCR line, trimmed — the row title.
@@ -1024,14 +1046,9 @@ pub(crate) fn history_view(state: &App) -> Element<'_, Message> {
 
     let p = palette(state.theme_mode);
     let total = state.history_records.len();
-    // Filter once per frame: case-insensitive match on OCR text and
-    // the timestamp (shared with the MCP server's search).
-    let q = state.history_search.trim().to_lowercase();
-    let visible: Vec<&readshot_core::CaptureRecord> = state
-        .history_records
-        .iter()
-        .filter(|r| q.is_empty() || record_matches(r, &q))
-        .collect();
+    // Case-insensitive match on OCR text and the timestamp (shared with
+    // the MCP server's search).
+    let visible = state.history_records.visible(&state.history_search);
     let shown = visible.len();
     let visible_text_count = visible
         .iter()
@@ -1330,7 +1347,7 @@ fn history_split<'a>(
     visible: &[&'a readshot_core::CaptureRecord],
     width: f32,
 ) -> Element<'a, Message> {
-    use readshot_gpui::widget::{image as image_widget, mouse_area};
+    use readshot_gpui::widget::{image as image_widget, mouse_area, rows};
 
     let list_w = if width >= HISTORY_LIST_WIDTH * 2.2 {
         HISTORY_LIST_WIDTH
@@ -1343,19 +1360,33 @@ fn history_split<'a>(
         return Space::new().into();
     };
 
-    // Render at most a page of rows. readshot-gpui has no virtual list, so
-    // an Unlimited-retention history would otherwise build a thumbnail
-    // widget for every record on open.
+    // At most a page of rows, of which only those in view are built. The
+    // images of all are looked up, so one replaced on disk is noticed.
     let page_limit = state.history_page_limit.max(1);
     let now = chrono::Local::now();
-    let mut list = column![].spacing(2).padding(SP2);
-    for r in visible.iter().take(page_limit) {
-        let shown = history_thumbnail_path(root, r)
-            .filter(|p| p.exists())
-            .or_else(|| history_png_path(root, r).filter(|p| p.exists()));
-        let thumb: Element<'_, Message> = if let Some(path) = shown {
+    let page: Vec<_> = visible
+        .iter()
+        .take(page_limit)
+        .map(|r| {
+            let shown = super::history_images::history_image([
+                history_thumbnail_path(root, r),
+                history_png_path(root, r),
+            ]);
+            (*r, shown)
+        })
+        .collect();
+    super::history_images::history_ages_until(
+        page.iter()
+            .map(|(r, _)| history_age_until(r.captured_at.with_timezone(&chrono::Local), now))
+            .min()
+            .map(|t| t.to_utc()),
+    );
+    let pictures: Vec<_> = page.iter().filter_map(|(_, shown)| shown.clone()).collect();
+    let row_at = move |i: usize| -> Element<'a, Message> {
+        let (r, shown): &(&'a readshot_core::CaptureRecord, _) = &page[i];
+        let thumb: Element<'_, Message> = if let Some(handle) = shown.clone() {
             container(
-                image_widget(super::history_images::history_image_handle(&path))
+                image_widget(handle)
                     .width(Length::Fixed(HISTORY_THUMB_W - 2.0))
                     .height(Length::Fixed(HISTORY_THUMB_H - 2.0))
                     .content_fit(readshot_gpui::ContentFit::Cover)
@@ -1443,13 +1474,18 @@ fn history_split<'a>(
                 ..container::Style::default()
             }
         });
-        list = list.push(
-            mouse_area(row_widget)
-                .on_press(Message::History(HistoryMsg::Select(r.id)))
-                .on_double_click(Message::History(HistoryMsg::OpenInEditor(r.id)))
-                .interaction(readshot_gpui::mouse::Interaction::Pointer),
-        );
-    }
+        mouse_area(row_widget)
+            .on_press(Message::History(HistoryMsg::Select(r.id)))
+            .on_double_click(Message::History(HistoryMsg::OpenInEditor(r.id)))
+            .interaction(readshot_gpui::mouse::Interaction::Pointer)
+            .into()
+    };
+    let count = visible.len().min(page_limit);
+    let mut list = column![rows(count, HISTORY_ROW_H, row_at)
+        .spacing(2.0)
+        .pictures(pictures)]
+    .spacing(2)
+    .padding(SP2);
     // "Show More" pager whenever matches exceed the rendered page.
     let remaining = visible.len().saturating_sub(page_limit);
     if remaining > 0 {
@@ -1576,14 +1612,14 @@ fn history_selected_preview<'a>(
     use crate::icons::AppIcon;
     use readshot_gpui::widget::image as image_widget;
 
-    let shown = history_png_path(root, record)
-        .filter(|p| p.exists())
-        .or_else(|| history_thumbnail_path(root, record).filter(|p| p.exists()));
-    let preview: Element<'a, Message> = if let Some(path) = shown {
+    let shown = super::history_images::history_image([
+        history_png_path(root, record),
+        history_thumbnail_path(root, record),
+    ]);
+    let preview: Element<'a, Message> = if let Some(handle) = shown {
         // Scale the capture to fill the pane (up or down, aspect kept) as
         // `ContentFit::Contain` did, but size the image box to the fitted
         // size so the 1 px outline hugs the capture, not the letterbox.
-        let handle = super::history_images::history_image_handle(&path);
         let natural = (record.width_px as f32, record.height_px as f32);
         container(responsive(move |size| {
             let (w, h) = contain_fit(natural, (size.width - 2.0, size.height - 2.0));
@@ -5747,8 +5783,8 @@ mod tests {
     use super::ocr_language_display_name;
     use super::{ellipsize, history_title_budget, HISTORY_LIST_WIDTH};
     use super::{
-        highlight_spans, history_age_label, history_first_line, history_selected_border,
-        history_selected_fill, history_word_count, uninstall_status_help,
+        highlight_spans, history_age_label, history_age_until, history_first_line,
+        history_selected_border, history_selected_fill, history_word_count, uninstall_status_help,
     };
     use crate::runtime::{DARK, LIGHT};
 
@@ -5923,6 +5959,36 @@ mod tests {
             .with_ymd_and_hms(2025, 12, 31, 9, 0, 0)
             .unwrap();
         assert_eq!(history_age_label(old, now), "Dec 31, 2025");
+    }
+
+    /// Nothing redraws an idle History before `history_age_until`: the
+    /// label may not change earlier, and does change then.
+    #[test]
+    fn an_age_label_holds_exactly_until_it_says() {
+        use chrono::{Duration, TimeZone};
+        let at = chrono::Local
+            .with_ymd_and_hms(2026, 9, 27, 21, 58, 1)
+            .unwrap();
+        let mut now = at - Duration::seconds(30);
+        let mut said = Vec::new();
+        while now < at + Duration::hours(4) {
+            let label = history_age_label(at, now);
+            let until = history_age_until(at, now);
+            assert!(until > now);
+            let mut t = now;
+            while t < until {
+                assert_eq!(history_age_label(at, t), label, "{t}");
+                t += Duration::seconds(1);
+            }
+            assert!(
+                said.last() != Some(&label) || label == "Yesterday",
+                "{label} twice"
+            );
+            said.push(label);
+            now = until;
+        }
+        assert_eq!(said[..3], ["now", "1m", "2m"]);
+        assert_eq!(said[59..63], ["59m", "1h", "2h", "Yesterday"]);
     }
 
     #[test]

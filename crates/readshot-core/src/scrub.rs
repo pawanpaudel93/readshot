@@ -33,7 +33,7 @@
 //!
 //! Pure; no I/O.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 
 use crate::annotation::Annotation;
@@ -499,20 +499,98 @@ pub fn mask_document(doc: &TextDocument, spans: &[HiddenSpan]) -> TextDocument {
     }
 }
 
-fn find_from(hay: &[char], needle: &[char], from: usize) -> Option<usize> {
-    if needle.is_empty() || needle.len() > hay.len() {
-        return None;
-    }
-    (from..=hay.len() - needle.len()).find(|&p| hay[p..p + needle.len()] == *needle)
+/// Finds words and lines in the layout text. A page is searched once or
+/// more per hidden word, so after [`Finder::SCANS`] whole-text scans the
+/// text gets an index and each search reads only the places that share
+/// the needle's rarest three characters. Small jobs never pay for it.
+struct Finder<'a> {
+    hay: &'a [char],
+    scans: usize,
+    /// Every position's next three chars (packed) and the position, sorted.
+    index: Vec<(u64, u32)>,
 }
 
-fn mark_all(hay: &[char], needle: &[char], mask: &mut [bool]) -> usize {
-    let mut from = 0;
+impl<'a> Finder<'a> {
+    /// Whole-text scans before the index is worth building.
+    const SCANS: usize = 16;
+
+    fn new(hay: &'a [char]) -> Self {
+        Self {
+            hay,
+            scans: 0,
+            index: Vec::new(),
+        }
+    }
+
+    fn gram(chars: &[char]) -> u64 {
+        // A char is under 2^21, so three fit and stay distinct.
+        chars.iter().fold(0, |k, &c| k << 21 | u64::from(c))
+    }
+
+    /// Every start of `needle` at or after `from`, overlapping ones too.
+    fn matches<'n>(
+        &'n mut self,
+        needle: &'n [char],
+        from: usize,
+    ) -> Box<dyn Iterator<Item = usize> + 'n> {
+        let hay = self.hay;
+        if needle.is_empty() || needle.len() > hay.len() {
+            return Box::new(std::iter::empty());
+        }
+        let last = hay.len() - needle.len();
+        let hit = move |p: &usize| hay[*p..*p + needle.len()] == *needle;
+        self.scans += 1;
+        if needle.len() < 3 || self.scans <= Self::SCANS || u32::try_from(hay.len()).is_err() {
+            return Box::new((from..=last).filter(hit));
+        }
+        if self.index.is_empty() {
+            self.index = hay
+                .windows(3)
+                .zip(0u32..)
+                .map(|(w, p)| (Self::gram(w), p))
+                .collect();
+            self.index.sort_unstable();
+        }
+        let (offset, places) = needle
+            .windows(3)
+            .enumerate()
+            .map(|(offset, w)| {
+                let gram = Self::gram(w);
+                let start = self.index.partition_point(|e| e.0 < gram);
+                let len = self.index[start..].partition_point(|e| e.0 == gram);
+                (offset, &self.index[start..start + len])
+            })
+            .min_by_key(|(_, places)| places.len())
+            .expect("the needle has three chars");
+        let skip = places.partition_point(|e| (e.1 as usize) < from + offset);
+        Box::new(
+            places[skip..]
+                .iter()
+                .map(move |e| e.1 as usize - offset)
+                .take_while(move |p| *p <= last)
+                .filter(hit),
+        )
+    }
+
+    /// The first `needle` at or after `from`. Lines mostly follow one
+    /// another in the layout, so the text just after `from` is read first.
+    fn first(&mut self, needle: &[char], from: usize) -> Option<usize> {
+        let near = self.hay.len().min(from + 2 * needle.len() + 256);
+        if !needle.is_empty() && from + needle.len() <= near {
+            let window = &self.hay[from..near];
+            if let Some(p) = window.windows(needle.len()).position(|w| w == needle) {
+                return Some(from + p);
+            }
+        }
+        self.matches(needle, from).next()
+    }
+}
+
+fn mark_all(finder: &mut Finder, needle: &[char], mask: &mut [bool]) -> usize {
     let mut hits = 0;
-    while let Some(p) = find_from(hay, needle, from) {
+    for p in finder.matches(needle, 0) {
         mask[p..p + needle.len()].iter_mut().for_each(|m| *m = true);
         hits += 1;
-        from = p + 1;
     }
     hits
 }
@@ -524,16 +602,16 @@ fn mark_all(hay: &[char], needle: &[char], mask: &mut [bool]) -> usize {
 /// blank every match inside other words.
 const GLOBAL_MASK_MIN_CHARS: usize = 4;
 
-/// Masks `word` everywhere in `hay` (and its Markdown-table `\|` escaped
+/// Masks `word` everywhere in the layout (and its Markdown-table `\|` escaped
 /// form). Returns the number of occurrences masked.
-fn mark_word_everywhere(hay: &[char], word: &[char], mask: &mut [bool]) -> usize {
-    let mut hits = mark_all(hay, word, mask);
+fn mark_word_everywhere(finder: &mut Finder, word: &[char], mask: &mut [bool]) -> usize {
+    let mut hits = mark_all(finder, word, mask);
     if word.contains(&'|') {
         let escaped: Vec<char> = word
             .iter()
             .flat_map(|&c| if c == '|' { vec!['\\', '|'] } else { vec![c] })
             .collect();
-        hits += mark_all(hay, &escaped, mask);
+        hits += mark_all(finder, &escaped, mask);
     }
     hits
 }
@@ -556,12 +634,18 @@ pub fn masked_layout_text(doc: &TextDocument, spans: &[HiddenSpan]) -> String {
     }
     let map = by_line(spans);
     let layout: Vec<char> = doc.layout_text.chars().collect();
+    let mut finder = Finder::new(&layout);
     let mut mask = vec![false; layout.len()];
     let mut cursor = 0;
     let mut unlocated = false;
+    // What a repeated word or line already masked, so a page of the same
+    // line is not searched and masked once per copy: whether a word was
+    // found anywhere, and the line text with the chars hidden in it.
+    let mut words_done: HashMap<Vec<char>, bool> = HashMap::new();
+    let mut lines_done: HashSet<(Vec<char>, Range<usize>)> = HashSet::new();
     for (i, line) in doc.lines.iter().enumerate() {
         let needle: Vec<char> = line.text.trim_end().chars().collect();
-        let found = find_from(&layout, &needle, cursor);
+        let found = finder.first(&needle, cursor);
         if let Some(p) = found {
             cursor = p + needle.len();
         }
@@ -574,32 +658,32 @@ pub fn masked_layout_text(doc: &TextDocument, spans: &[HiddenSpan]) -> String {
         // another, so that one may be another line that merely contains
         // this one while the real one lies before the cursor. Over-masking
         // beats leaking.
-        let occurrences: Vec<usize> = if found.is_some() {
-            let mut at = Vec::new();
-            let mut from = 0;
-            while let Some(p) = find_from(&layout, &needle, from) {
-                at.push(p);
-                from = p + 1;
-            }
-            at
-        } else {
-            Vec::new()
-        };
+        let mut occurrences: Option<Vec<usize>> = None;
         for r in ranges {
             let end = r.end.min(chars.len());
             if r.start >= end || chars[r.start..end].iter().all(|c| c.is_whitespace()) {
                 continue;
             }
             let word = &chars[r.start..end];
-            let mut located = false;
-            for &p in &occurrences {
-                for k in r.start..end.min(needle.len()) {
-                    mask[p + k] = true;
+            // A line found once is found at every search.
+            let mut located = found.is_some();
+            if located && lines_done.insert((needle.clone(), r.start..end)) {
+                let at = occurrences.get_or_insert_with(|| finder.matches(&needle, 0).collect());
+                for p in at.iter() {
+                    for k in r.start..end.min(needle.len()) {
+                        mask[p + k] = true;
+                    }
                 }
-                located = true;
             }
             if found.is_none() || word.len() >= GLOBAL_MASK_MIN_CHARS {
-                located |= mark_word_everywhere(&layout, word, &mut mask) > 0;
+                located |= match words_done.get(word) {
+                    Some(&hit) => hit,
+                    None => {
+                        let hit = mark_word_everywhere(&mut finder, word, &mut mask) > 0;
+                        words_done.insert(word.to_vec(), hit);
+                        hit
+                    }
+                };
             }
             unlocated |= !located;
         }
@@ -1351,5 +1435,128 @@ mod tests {
         let chained = magnifier((100.0, 100.0), (400.0, 400.0));
         let first = magnifier((15.0, 5.0), (100.0, 100.0));
         assert_eq!(magnified_redactions(&[blur, first, chained]).len(), 2);
+    }
+
+    /// The rule of [`masked_layout_text`], searched the plain way: every
+    /// occurrence by a scan of the whole text.
+    fn masked_by_plain_search(doc: &TextDocument, spans: &[HiddenSpan]) -> String {
+        fn all(hay: &[char], needle: &[char]) -> Vec<usize> {
+            if needle.is_empty() || needle.len() > hay.len() {
+                return Vec::new();
+            }
+            (0..=hay.len() - needle.len())
+                .filter(|&p| hay[p..p + needle.len()] == *needle)
+                .collect()
+        }
+        let layout: Vec<char> = doc.layout_text.chars().collect();
+        let mut mask = vec![false; layout.len()];
+        let mut cursor = 0;
+        let mut unlocated = false;
+        for (i, line) in doc.lines.iter().enumerate() {
+            let needle: Vec<char> = line.text.trim_end().chars().collect();
+            let at = all(&layout, &needle);
+            let found = at.iter().copied().find(|&p| p >= cursor);
+            cursor = found.map_or(cursor, |p| p + needle.len());
+            for (_, r) in spans.iter().filter(|(l, _)| *l == i) {
+                let word: Vec<char> = line.text.chars().collect::<Vec<_>>()[r.clone()].to_vec();
+                let mut places: Vec<(usize, usize)> = Vec::new();
+                if found.is_some() {
+                    places.extend(at.iter().map(|p| (p + r.start, r.len())));
+                }
+                if found.is_none() || word.len() >= GLOBAL_MASK_MIN_CHARS {
+                    places.extend(all(&layout, &word).iter().map(|&p| (p, word.len())));
+                    let escaped: String = word.iter().collect::<String>().replace('|', "\\|");
+                    let escaped: Vec<char> = escaped.chars().collect();
+                    places.extend(all(&layout, &escaped).iter().map(|&p| (p, escaped.len())));
+                }
+                unlocated |= places.is_empty();
+                for (p, n) in places {
+                    mask[p..p + n].fill(true);
+                }
+            }
+        }
+        if unlocated {
+            return mask_document_lines(doc, &by_line(spans)).join("\n");
+        }
+        layout
+            .iter()
+            .zip(mask)
+            .map(|(&c, m)| if m && !c.is_whitespace() { MASK } else { c })
+            .collect()
+    }
+
+    /// The indexed search masks exactly what a plain search does, on pages
+    /// of repeated, overlapping and reordered lines (one and two columns,
+    /// tables with escaped pipes, a line the layout lost).
+    #[test]
+    fn indexed_masking_matches_a_plain_search_on_random_pages() {
+        const VOCAB: [&str; 12] = [
+            "a",
+            "to",
+            "aaaa",
+            "aaaaa",
+            "x|y|z",
+            "日本語日本",
+            "user@x.io",
+            "hunter2",
+            "}",
+            "id=7",
+            "hunter",
+            "abab",
+        ];
+        let mut seed = 7u32;
+        let mut next = move |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed as usize % n
+        };
+        let (mut masked, mut fell_back) = (0, 0);
+        for page in 0..300 {
+            let mut lines = Vec::new();
+            let mut spans = Vec::new();
+            for i in 0..40 {
+                let words: Vec<&str> = (0..1 + next(4)).map(|_| VOCAB[next(12)]).collect();
+                let text = words.join(" ");
+                let chars: Vec<char> = text.chars().collect();
+                for tok in tokens(&chars) {
+                    if next(3) == 0 {
+                        spans.push((i, tok));
+                    }
+                }
+                lines.push(TextLine {
+                    text,
+                    rect: None,
+                    words: Vec::new(),
+                });
+            }
+            let texts: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
+            let layout_text = match page % 4 {
+                0 => texts.join("\n"),
+                1 => {
+                    let (even, odd): (Vec<_>, Vec<_>) =
+                        texts.iter().enumerate().partition(|(i, _)| i % 2 == 0);
+                    [even, odd]
+                        .map(|c| c.iter().map(|x| *x.1).collect::<Vec<_>>().join("\n"))
+                        .join("\n\n")
+                }
+                2 => texts
+                    .iter()
+                    .map(|t| format!("| {} |", t.replace('|', "\\|")))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+                _ => texts[..next(40)].join("\n"),
+            };
+            let doc = TextDocument {
+                lines,
+                positioned: true,
+                layout_text,
+            };
+            let got = masked_layout_text(&doc, &spans);
+            assert_eq!(got, masked_by_plain_search(&doc, &spans), "page {page}");
+            masked += usize::from(got.contains(MASK));
+            fell_back += usize::from(got.chars().count() != doc.layout_text.chars().count());
+        }
+        assert!(masked > 250 && fell_back > 10, "{masked} {fell_back}");
     }
 }

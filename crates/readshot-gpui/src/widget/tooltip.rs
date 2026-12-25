@@ -102,10 +102,17 @@ impl<M: 'static> Widget<M> for Tooltip<'_, M> {
                 let resting = resting.borrow();
                 match (ui.over(&hitbox, window), resting.0.get()) {
                     (true, None) => {
-                        resting.0.set(Some(Instant::now()));
+                        let since = Instant::now();
+                        resting.0.set(Some(since));
                         window
                             .spawn(app, async move |cx| {
-                                cx.background_executor().timer(delay).await;
+                                // A timer may wake a little early.
+                                while let Some(left) = delay
+                                    .checked_sub(since.elapsed())
+                                    .filter(|left| !left.is_zero())
+                                {
+                                    cx.background_executor().timer(left).await;
+                                }
                                 // The window may be gone by now.
                                 let _ = cx.update(|window, _| window.refresh());
                             })

@@ -120,7 +120,8 @@ fn moving_past_the_page_shows_more() {
     let page = crate::app::HISTORY_PAGE_SIZE;
     app.history_records = (0..page + 3)
         .map(|_| readshot_core::CaptureRecord::new(chrono::Utc::now(), 10, 10, "d".to_string()))
-        .collect();
+        .collect::<Vec<_>>()
+        .into();
     app.history_selected_id = Some(app.history_records[page - 1].id);
     let limit = app.history_page_limit;
     assert_eq!(limit, page);

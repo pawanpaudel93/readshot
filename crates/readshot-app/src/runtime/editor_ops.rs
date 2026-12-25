@@ -1032,10 +1032,8 @@ pub(crate) fn resize_crop_draft(
 pub(crate) fn handle_editor_message(state: &mut App, message: EditorMsg) -> Task<Message> {
     // An editor message is the only thing that can change what the
     // annotation canvas paints, so invalidate its geometry cache here.
-    // The high-frequency background ticks (hotkey / tray / url drains)
-    // are handled elsewhere and never reach this function, so the
-    // canvas reuses cached geometry on those idle redraws instead of
-    // re-tessellating every annotation ~20×/sec. Over-clearing (e.g. on
+    // Other messages redraw this window too but never reach this
+    // function, so the canvas reuses its geometry then. Over-clearing (e.g. on
     // a Save result) is harmless — it only costs one extra tessellation
     // on the next draw.
     if let Some(ed) = state.editor.as_ref() {
@@ -1185,11 +1183,12 @@ pub(crate) fn copy_all_mask(ed: &crate::editor::EditorSession) -> CopyAllMask {
 /// "(no capture)" fallback.
 fn open_pin_window(
     state: &mut App,
-    img: image::RgbaImage,
+    img: impl Into<readshot_ui::editor::Flattened>,
     display_bounds: Option<(f32, f32, f32, f32)>,
 ) -> Task<Message> {
-    let settings = pin_window_settings((img.width(), img.height()), display_bounds);
-    let handle = rgba_handle(img);
+    let img = img.into();
+    let settings = pin_window_settings(img.dimensions(), display_bounds);
+    let handle = img.handle();
     let (id, open_task) = window::open(settings);
     state.windows.register(id, WindowKind::Pin);
     state

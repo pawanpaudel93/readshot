@@ -278,11 +278,6 @@ impl TrayController {
         let mut saw_menu_action = false;
         // Menu clicks are the primary intent surface. We map every
         // delivered MenuEvent through our id table.
-        // GTK has no event loop of its own here; each tick runs what is due.
-        #[cfg(target_os = "linux")]
-        while gtk::events_pending() {
-            gtk::main_iteration_do(false);
-        }
         while let Ok(event) = MenuEvent::receiver().try_recv() {
             if let Some(action) = self.menu_ids.get(&event.id).copied() {
                 saw_menu_action = true;
@@ -300,6 +295,17 @@ impl TrayController {
         }
         out
     }
+}
+
+/// Whether [`TrayController::drain`] has anything to look at. Call it on
+/// the UI thread: GTK has no event loop of its own here, so this also runs
+/// what is due there, the menu's drawing included.
+pub(crate) fn events_waiting() -> bool {
+    #[cfg(target_os = "linux")]
+    while gtk::events_pending() {
+        gtk::main_iteration_do(false);
+    }
+    !MenuEvent::receiver().is_empty() || !TrayIconEvent::receiver().is_empty()
 }
 
 fn tray_icon_event_action(

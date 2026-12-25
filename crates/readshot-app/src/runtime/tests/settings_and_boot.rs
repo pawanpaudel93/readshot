@@ -617,7 +617,7 @@ fn app_window_shortcuts_ignore_extra_modifiers() {
 fn global_hotkey_action_ignores_release_events() {
     let mut actions = HashMap::new();
     actions.insert(7, GlobalHotkeyAction::Capture);
-    let event = GlobalHotKeyEvent {
+    let event = global_hotkey::GlobalHotKeyEvent {
         id: 7,
         state: HotKeyState::Released,
     };
@@ -629,7 +629,7 @@ fn global_hotkey_action_ignores_release_events() {
 fn global_hotkey_action_maps_pressed_ids() {
     let mut actions = HashMap::new();
     actions.insert(7, GlobalHotkeyAction::Capture);
-    let event = GlobalHotKeyEvent {
+    let event = global_hotkey::GlobalHotKeyEvent {
         id: 7,
         state: HotKeyState::Pressed,
     };

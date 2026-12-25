@@ -2666,7 +2666,7 @@ fn reopening_a_record_waits_for_its_composing_editor_and_keeps_a_redone_redactio
     store
         .save(&record, &readshot_core::encode_png(&img).unwrap())
         .unwrap();
-    app.history_records = store.list().unwrap();
+    app.history_records = store.list().unwrap().into();
     let mut a = async_compose(crate::editor::EditorSession::from_history(
         img.clone(),
         record.clone(),
@@ -2910,7 +2910,7 @@ fn a_reopen_waits_for_every_write_of_the_record_with_no_timeout() {
     store
         .save(&record, &readshot_core::encode_png(&img).unwrap())
         .unwrap();
-    app.history_records = store.list().unwrap();
+    app.history_records = store.list().unwrap().into();
     let mut a = crate::editor::EditorSession::from_history(img, record.clone());
     let id_a = readshot_gpui::window::Id::unique();
     a.window_id = Some(id_a);

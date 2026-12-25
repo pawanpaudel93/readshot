@@ -140,13 +140,9 @@ fn run_recognition(
     engine: &OcrsEngineInner,
     image: &image::RgbaImage,
 ) -> Result<OCRResult, OCRError> {
-    // ocrs's `ImageSource::from_bytes` expects RGB (3 channels). We
-    // store captures as RGBA, so drop the alpha channel before handing
-    // the bytes over.
-    let rgb = drop_alpha_channel(image);
-    let dim = (image.width(), image.height());
-
-    let img_source = ImageSource::from_bytes(&rgb, dim)
+    // ocrs takes RGBA as it is: the greyscale conversion reads the three
+    // colors and skips alpha, so no RGB copy is needed.
+    let img_source = ImageSource::from_bytes(image.as_raw(), image.dimensions())
         .map_err(|e| OCRError::Backend(format!("ocrs ImageSource: {e}")))?;
     let input = engine
         .prepare_input(img_source)
@@ -215,20 +211,6 @@ impl OCREngine for OcrsEngine {
     }
 }
 
-/// RGBA → RGB by dropping the alpha channel. Equivalent to
-/// `image::DynamicImage::ImageRgba8(rgba).into_rgb8().into_raw()` but
-/// avoids one full-image allocation.
-fn drop_alpha_channel(rgba: &image::RgbaImage) -> Vec<u8> {
-    let pixels = rgba.as_raw();
-    let mut rgb = Vec::with_capacity(pixels.len() / 4 * 3);
-    for chunk in pixels.as_chunks::<4>().0 {
-        rgb.push(chunk[0]);
-        rgb.push(chunk[1]);
-        rgb.push(chunk[2]);
-    }
-    rgb
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -253,7 +235,7 @@ mod tests {
 
     fn request() -> OCRRequest {
         OCRRequest {
-            image: image::RgbaImage::new(8, 8),
+            image: image::RgbaImage::new(8, 8).into(),
             languages: vec!["fr".to_string()],
             use_language_correction: true,
         }
@@ -305,13 +287,5 @@ mod tests {
             "{}",
             engine.models_dir().display()
         );
-    }
-
-    #[test]
-    fn alpha_is_dropped_pixel_by_pixel() {
-        let img = image::RgbaImage::from_fn(2, 1, |x, _| {
-            image::Rgba([x as u8, 10 + x as u8, 20 + x as u8, 99])
-        });
-        assert_eq!(drop_alpha_channel(&img), [0, 10, 20, 1, 11, 21]);
     }
 }

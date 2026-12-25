@@ -295,7 +295,7 @@ pub enum EditorMsg {
     TextPanel(TextPanelMsg),
     Canvas(CanvasMessage),
     Toolbar(ToolbarMessage),
-    /// Slow tick (~1 s) that fires while the editor is open AND the
+    /// Slow tick (4 Hz) that fires while the editor is open AND the
     /// status pill is showing a dismissable message. Purely drives a
     /// re-render so the view fn can re-check the status's age
     /// (`Status::set_at`) and hide the toast once it ages out.
@@ -1238,7 +1238,7 @@ pub struct App {
     pub history_root: Option<std::path::PathBuf>,
     /// Currently-loaded history records, newest-first. Refreshed
     /// whenever the history window opens.
-    pub history_records: Vec<readshot_core::CaptureRecord>,
+    pub history_records: crate::runtime::history_select::HistoryRecords,
     /// `window::Id` of the live history browser, if any. The browser
     /// is single-instance — opening it again focuses the existing
     /// window instead of spawning a duplicate.
@@ -1769,7 +1769,7 @@ impl App {
             editor_command_held: false,
             last_save_dir: None,
             history_root: None,
-            history_records: Vec::new(),
+            history_records: Default::default(),
             history_window_id: None,
             history_status: None,
             pending_history_open: None,

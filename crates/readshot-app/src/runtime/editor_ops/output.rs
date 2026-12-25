@@ -207,17 +207,17 @@ pub(super) fn on_copy_text_requested(state: &mut App) -> Task<Message> {
         );
     }
     ed.set_status(StatusTone::Progress, "Recognizing text…");
-    let img = ed.model.flatten();
+    let out = EditorOutput::unframed(ed);
     let coord = state.coordinator.clone();
     let prefs = state.preferences.clone();
     Task::perform(
-        ocr_then_copy(coord, img, prefs, remove_breaks, mask),
-        move |r| {
-            Message::Editor(EditorMsg::CopyTextDone {
-                session,
-                result: r.map_err(|e| e.to_string()),
-            })
+        async move {
+            let img = out.render_off_thread().await?;
+            ocr_then_copy(coord, img, prefs, remove_breaks, mask)
+                .await
+                .map_err(|e| e.to_string())
         },
+        move |result| Message::Editor(EditorMsg::CopyTextDone { session, result }),
     )
 }
 
@@ -345,11 +345,9 @@ pub(super) fn on_pin_requested(state: &mut App) -> Task<Message> {
         state.windows.forget(id);
         tasks.push(window::close(id));
     }
-    if out.is_identity() {
+    if let Some(flat) = out.unchanged() {
         // Nothing to render: the flattened image opens at once.
-        if let Ok(img) = out.render() {
-            tasks.push(open_pin_window(state, img, display_bounds));
-        }
+        tasks.push(open_pin_window(state, flat, display_bounds));
     } else {
         // A beautified canvas (up to the pixel budget) is filled
         // off the UI thread; the pin opens when it is ready.

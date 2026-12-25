@@ -18,15 +18,44 @@ pub(crate) enum HostEvent {
     ThemeChanged(theme::Mode),
 }
 
+/// What a [`Source::Repeat`] waits for each time.
+#[derive(Clone, Copy)]
+pub(crate) enum Wait {
+    Period(Duration),
+    Signal(&'static Signal),
+}
+
 pub(crate) enum Source<M> {
-    Every {
-        /// The same timer in two subscription lists has the same key, so
-        /// it keeps ticking instead of starting over.
+    Repeat {
+        /// The same one in two subscription lists has the same key, so
+        /// it goes on instead of starting over.
         key: u64,
-        period: Duration,
-        tick: Rc<dyn Fn() -> M>,
+        wait: Wait,
+        /// Runs on the UI thread; `None` is no message, and costs no
+        /// update and no drawing.
+        tick: Rc<dyn Fn() -> Option<M>>,
     },
     Listen(Rc<dyn Fn(&HostEvent) -> Option<M>>),
+}
+
+/// Tells the app from any thread that something is waiting for it. Raised
+/// several times before the app gets to it, it counts once; raised before
+/// anyone listens, it is kept.
+pub struct Signal(tokio::sync::Notify);
+
+impl Signal {
+    #[allow(clippy::new_without_default)]
+    pub const fn new() -> Self {
+        Self(tokio::sync::Notify::const_new())
+    }
+
+    pub fn raise(&self) {
+        self.0.notify_one();
+    }
+
+    pub(crate) async fn wait(&self) {
+        self.0.notified().await;
+    }
 }
 
 pub struct Subscription<M> {
@@ -57,13 +86,13 @@ impl<M: 'static> Subscription<M> {
                 .map(|s| {
                     let f = f.clone();
                     match s {
-                        Source::Every { key, period, tick } => {
+                        Source::Repeat { key, wait, tick } => {
                             let mut h = std::hash::DefaultHasher::new();
                             (key, TypeId::of::<F>()).hash(&mut h);
-                            Source::Every {
+                            Source::Repeat {
                                 key: h.finish(),
-                                period,
-                                tick: Rc::new(move || f(tick())),
+                                wait,
+                                tick: Rc::new(move || tick().map(|m| f(m))),
                             }
                         }
                         Source::Listen(listen) => {
@@ -92,17 +121,39 @@ pub fn listen_with<M: 'static>(
     })
 }
 
-/// Ticks each `period`, first after one period.
-pub fn every(period: Duration) -> Subscription<std::time::Instant> {
+fn repeat<M>(id: impl Hash, wait: Wait, tick: impl Fn() -> Option<M> + 'static) -> Subscription<M> {
     let mut h = std::hash::DefaultHasher::new();
-    period.hash(&mut h);
+    id.hash(&mut h);
     Subscription {
-        sources: vec![Source::Every {
+        sources: vec![Source::Repeat {
             key: h.finish(),
-            period,
-            tick: Rc::new(std::time::Instant::now),
+            wait,
+            tick: Rc::new(tick),
         }],
     }
+}
+
+/// Ticks each `period`, first after one period.
+pub fn every(period: Duration) -> Subscription<std::time::Instant> {
+    repeat(period, Wait::Period(period), || {
+        Some(std::time::Instant::now())
+    })
+}
+
+/// Asks `ready` each `period` and ticks when it says so: for what can
+/// only be polled. Every message has all windows drawn again, so one that
+/// finds nothing to do is best not sent. `ready` runs on the UI thread
+/// and, as with [`Subscription::map`], must not capture anything that
+/// changes.
+pub fn poll<F: Fn() -> bool + 'static>(period: Duration, ready: F) -> Subscription<()> {
+    let id = (period, TypeId::of::<F>());
+    repeat(id, Wait::Period(period), move || ready().then_some(()))
+}
+
+/// Ticks once `signal` is raised.
+pub fn raised(signal: &'static Signal) -> Subscription<()> {
+    let id = std::ptr::from_ref(signal) as usize;
+    repeat(id, Wait::Signal(signal), || Some(()))
 }
 
 #[cfg(test)]
@@ -111,7 +162,7 @@ mod tests {
 
     fn key<M>(s: &Subscription<M>) -> u64 {
         match s.sources[0] {
-            Source::Every { key, .. } => key,
+            Source::Repeat { key, .. } => key,
             Source::Listen(_) => panic!("not a timer"),
         }
     }
@@ -128,5 +179,32 @@ mod tests {
             key(&every(Duration::from_millis(50))),
             key(&every(Duration::from_millis(60)))
         );
+    }
+
+    #[test]
+    fn a_poll_with_nothing_to_do_sends_nothing() {
+        let ticks = |s: Subscription<u8>| match &s.sources[0] {
+            Source::Repeat { tick, .. } => tick(),
+            Source::Listen(_) => panic!("not a timer"),
+        };
+        let period = Duration::from_millis(50);
+        assert_eq!(ticks(poll(period, || false).map(|()| 1)), None);
+        assert_eq!(ticks(poll(period, || true).map(|()| 1)), Some(1));
+        assert_ne!(
+            key(&poll(period, || true)),
+            key(&poll(period, || false)),
+            "another question is another poll"
+        );
+    }
+
+    #[test]
+    fn a_signal_raised_early_or_twice_is_seen_once() {
+        use futures::FutureExt;
+        static SIGNAL: Signal = Signal::new();
+        assert!(SIGNAL.wait().now_or_never().is_none());
+        SIGNAL.raise();
+        SIGNAL.raise();
+        assert!(SIGNAL.wait().now_or_never().is_some());
+        assert!(SIGNAL.wait().now_or_never().is_none());
     }
 }

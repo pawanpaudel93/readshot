@@ -125,6 +125,7 @@ async fn a_capture_saved_after_the_editor_closed_is_still_scrubbed() {
         .record_history(
             record.clone(),
             raw,
+            readshot_core::history::thumbnail_png(&solid(64, 64)),
             readshot_core::HistoryRetention::Unlimited,
             chrono::Utc::now(),
         )
@@ -590,7 +591,7 @@ async fn a_cropped_scrub_stores_its_redactions_in_the_stored_png_and_masks_reope
     let doc = app
         .coordinator
         .recognise_document(readshot_ocr::OCRRequest {
-            image: png,
+            image: png.into(),
             languages: Vec::new(),
             use_language_correction: true,
         })

@@ -444,6 +444,12 @@ impl Placed {
     }
 }
 
+/// Decodes and keeps the picture as if it were drawn this frame.
+pub(super) fn hold(handle: &Handle, ui: &Ui, app: &mut App) {
+    ui.images.borrow_mut().push(handle.id());
+    ui.pictures.get(handle, app);
+}
+
 impl Image {
     fn place(&self, bounds: Rectangle, ui: &Ui, app: &mut App) -> Placed {
         ui.images.borrow_mut().push(self.handle.id());

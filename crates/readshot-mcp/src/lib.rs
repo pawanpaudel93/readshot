@@ -71,9 +71,10 @@ use readshot_capture::{
 use readshot_core::error::{CaptureError, HistoryError, OCRError};
 use readshot_core::geom::Rect;
 use readshot_core::{CaptureRecord, HistoryStore};
-use readshot_ocr::{OCREngine, OCRRequest};
+use readshot_ocr::{OCREngine, OCRRequest, OCRResult};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 /// MCP protocol version we advertise. The agent picks the highest
@@ -125,14 +126,26 @@ mod codes {
 }
 
 /// The MCP server holds the same service handles the GUI and CLI use
-/// — just bound to JSON-RPC instead of clap. Cloneable via `Arc` so
-/// the stdio runner can spawn per-message tasks if it wants to.
+/// — just bound to JSON-RPC instead of clap. Cloneable via `Arc`: the
+/// stdio runner handles each message in a task of its own.
 #[derive(Clone)]
 pub struct McpServer {
     capturer: Arc<dyn Capturer>,
     ocr: Arc<dyn OCREngine>,
     history: Option<HistoryArchive>,
+    /// Capture tools running at once: each holds a screen of pixels.
+    captures: Arc<Semaphore>,
+    /// One look at the screen at a time. Portals take captures one by one,
+    /// and a capture's timeout must not run while it waits its turn behind
+    /// another's permission dialog.
+    screen: Arc<Semaphore>,
+    /// One recognition at a time: it already uses every core, and a second
+    /// one would only push both toward the engine's timeout.
+    recognitions: Arc<Semaphore>,
 }
+
+/// See [`McpServer::captures`].
+const MAX_CAPTURES: usize = 4;
 
 #[derive(Clone)]
 struct HistoryArchive {
@@ -146,6 +159,9 @@ impl McpServer {
             capturer,
             ocr,
             history: None,
+            captures: Arc::new(Semaphore::new(MAX_CAPTURES)),
+            screen: Arc::new(Semaphore::new(1)),
+            recognitions: Arc::new(Semaphore::new(1)),
         }
     }
 
@@ -155,12 +171,11 @@ impl McpServer {
         history: Arc<dyn HistoryStore>,
     ) -> Self {
         Self {
-            capturer,
-            ocr,
             history: Some(HistoryArchive {
                 store: history,
                 root: None,
             }),
+            ..Self::new(capturer, ocr)
         }
     }
 
@@ -171,12 +186,11 @@ impl McpServer {
         history_root: impl Into<PathBuf>,
     ) -> Self {
         Self {
-            capturer,
-            ocr,
             history: Some(HistoryArchive {
                 store: history,
                 root: Some(history_root.into()),
             }),
+            ..Self::new(capturer, ocr)
         }
     }
 
@@ -299,6 +313,13 @@ impl McpServer {
             validate_args_object(&args, allowed)?;
         }
 
+        // Held until the result is built. Never closed, so never refused.
+        let _slot = match name {
+            "capture_region" | "capture_window" | "capture_text" | "capture_region_and_text" => {
+                self.captures.acquire().await.ok()
+            }
+            _ => None,
+        };
         let result = match name {
             "list_displays" => self.tool_list_displays().await,
             "list_windows" => self.tool_list_windows().await,
@@ -341,11 +362,10 @@ impl McpServer {
     fn tool_recent_captures(&self, args: &Value) -> Result<Value, RpcErr> {
         let limit = parse_limit(args, 20)?;
         let history = self.history()?;
-        let records = history.store.list().map_err(history_to_rpc)?;
+        let records = history.store.recent(limit).map_err(history_to_rpc)?;
         Ok(json!({
             "captures": records
                 .into_iter()
-                .take(limit)
                 .map(|record| record_to_json(&record, history.root.as_deref()))
                 .collect::<Vec<_>>()
         }))
@@ -353,12 +373,12 @@ impl McpServer {
 
     fn tool_latest_capture(&self) -> Result<Value, RpcErr> {
         let history = self.history()?;
-        let mut records = history.store.list().map_err(history_to_rpc)?;
+        let records = history.store.recent(1).map_err(history_to_rpc)?;
         // An empty history is a normal state, not a server error.
         // Return `{"capture": null}` so MCP clients can distinguish
         // "no captures yet" from a backend failure.
-        let capture = match records.drain(..).next() {
-            Some(record) => record_to_json(&record, history.root.as_deref()),
+        let capture = match records.first() {
+            Some(record) => record_to_json(record, history.root.as_deref()),
             None => Value::Null,
         };
         Ok(json!({ "capture": capture }))
@@ -379,10 +399,10 @@ impl McpServer {
             message: format!("capture id `{id}` is not a valid UUID"),
         })?;
         let history = self.history()?;
-        let records = history.store.list().map_err(history_to_rpc)?;
-        let record = records
-            .into_iter()
-            .find(|record| record.id == parsed)
+        let record = history
+            .store
+            .get(parsed)
+            .map_err(history_to_rpc)?
             .ok_or_else(|| RpcErr {
                 code: codes::INVALID_PARAMS,
                 message: format!("capture `{id}` not found"),
@@ -405,12 +425,13 @@ impl McpServer {
         let needle = query.to_lowercase();
         let limit = parse_limit(args, 20)?;
         let history = self.history()?;
-        let records = history.store.list().map_err(history_to_rpc)?;
+        let records = history
+            .store
+            .search(&needle, limit)
+            .map_err(history_to_rpc)?;
         Ok(json!({
             "captures": records
                 .into_iter()
-                .filter(|record| record_matches(record, &needle))
-                .take(limit)
                 .map(|record| record_to_json(&record, history.root.as_deref()))
                 .collect::<Vec<_>>()
         }))
@@ -433,12 +454,8 @@ impl McpServer {
     async fn tool_capture_region(&self, args: &Value) -> Result<Value, RpcErr> {
         validate_args_object(args, &["display", "rect", "scale", "hide_cursor"])?;
         let req = self.build_request(args).await?;
-        let img = self
-            .capturer
-            .capture_region(req)
-            .await
-            .map_err(capture_to_rpc)?;
-        Ok(json!({ "image_base64": encode_png(&img)? }))
+        let img = self.capture(req).await?;
+        Ok(json!({ "image_base64": encode_png(img.into()).await? }))
     }
 
     async fn tool_capture_window(&self, args: &Value) -> Result<Value, RpcErr> {
@@ -460,20 +477,20 @@ impl McpServer {
             })?;
         let window_id = WindowId(window_id.to_string());
         let ignore_shadows = parse_optional_bool(args, "ignore_shadows")?.unwrap_or(false);
-        let mut img = self
-            .capturer
-            .capture_window(WindowCaptureRequest {
-                window_id: window_id.clone(),
-                ignore_shadows,
-            })
-            .await
-            .map_err(capture_to_rpc)?;
+        let request = WindowCaptureRequest {
+            window_id: window_id.clone(),
+            ignore_shadows,
+        };
+        let turn = self.screen.acquire().await.ok();
+        let captured = self.capturer.capture_window(request).await;
+        drop(turn);
+        let mut img = captured.map_err(capture_to_rpc)?;
         if let Some(rect_value) = args.get("rect") {
             let rect = parse_rect_value(rect_value)?;
             let window_bounds = self.lookup_window_bounds(&window_id).await?;
             img = crop_window_relative_rect(img, window_bounds, rect).map_err(capture_to_rpc)?;
         }
-        Ok(json!({ "image_base64": encode_png(&img)? }))
+        Ok(json!({ "image_base64": encode_png(img.into()).await? }))
     }
 
     async fn tool_capture_text(&self, args: &Value) -> Result<Value, RpcErr> {
@@ -489,17 +506,8 @@ impl McpServer {
             ],
         )?;
         let req = self.build_request(args).await?;
-        let img = self
-            .capturer
-            .capture_region(req)
-            .await
-            .map_err(capture_to_rpc)?;
-        let result = self
-            .ocr
-            .recognise(ocr_request_from(args, img)?)
-            .await
-            .map_err(ocr_to_rpc)?
-            .with_layout_text();
+        let img = self.capture(req).await?;
+        let result = self.recognise(ocr_request_from(args, img.into())?).await?;
         Ok(json!({
             "text": result.text,
             "average_confidence": result.average_confidence,
@@ -519,23 +527,28 @@ impl McpServer {
             ],
         )?;
         let req = self.build_request(args).await?;
-        let img = self
-            .capturer
-            .capture_region(req)
-            .await
-            .map_err(capture_to_rpc)?;
-        let png = encode_png(&img)?;
-        let result = self
-            .ocr
-            .recognise(ocr_request_from(args, img)?)
-            .await
-            .map_err(ocr_to_rpc)?
-            .with_layout_text();
+        let img = self.capture(req).await?;
+        let img = Arc::new(img);
+        let request = ocr_request_from(args, Arc::clone(&img))?;
+        let (png, result) = tokio::join!(encode_png(img), self.recognise(request));
+        let (png, result) = (png?, result?);
         Ok(json!({
             "image_base64": png,
             "text": result.text,
             "average_confidence": result.average_confidence,
         }))
+    }
+
+    async fn capture(&self, request: CaptureRequest) -> Result<RgbaImage, RpcErr> {
+        let _turn = self.screen.acquire().await.ok();
+        let captured = self.capturer.capture_region(request).await;
+        captured.map_err(capture_to_rpc)
+    }
+
+    async fn recognise(&self, request: OCRRequest) -> Result<OCRResult, RpcErr> {
+        let _turn = self.recognitions.acquire().await.ok();
+        let result = self.ocr.recognise(request).await.map_err(ocr_to_rpc)?;
+        Ok(result.with_layout_text())
     }
 
     async fn build_request(&self, args: &Value) -> Result<CaptureRequest, RpcErr> {
@@ -597,7 +610,7 @@ impl McpServer {
     }
 }
 
-fn ocr_request_from(args: &Value, image: RgbaImage) -> Result<OCRRequest, RpcErr> {
+fn ocr_request_from(args: &Value, image: Arc<RgbaImage>) -> Result<OCRRequest, RpcErr> {
     let languages = parse_optional_string_list(args, "languages")?.unwrap_or_default();
     let use_language_correction = parse_optional_bool(args, "language_correction")?.unwrap_or(true);
     Ok(OCRRequest {
@@ -764,12 +777,17 @@ fn parse_optional_string_list(args: &Value, key: &str) -> Result<Option<Vec<Stri
     Ok(Some(strings))
 }
 
-fn encode_png(img: &RgbaImage) -> Result<String, RpcErr> {
-    let buf = readshot_core::encode_png(img).map_err(|e| RpcErr {
+/// Off the async workers: a large image takes long enough to hold up every
+/// other request.
+async fn encode_png(img: Arc<RgbaImage>) -> Result<String, RpcErr> {
+    let failed = |e: String| RpcErr {
         code: codes::SERVER_ERROR,
         message: format!("PNG encode failed: {e}"),
-    })?;
-    Ok(B64.encode(&buf))
+    };
+    tokio::task::spawn_blocking(move || readshot_core::encode_png(&img).map(|png| B64.encode(&png)))
+        .await
+        .map_err(|e| failed(e.to_string()))?
+        .map_err(|e| failed(e.to_string()))
 }
 
 fn display_to_json(d: &DisplayInfo) -> Value {
@@ -828,11 +846,6 @@ fn parse_limit(args: &Value, default: usize) -> Result<usize, RpcErr> {
         }
     }
 }
-
-// Search semantics shared with the app's history browser — single
-// source of truth in readshot-core (the two copies had drifted: this
-// one matched only OCR text plus a UTC-formatted timestamp).
-use readshot_core::history::record_matches_query as record_matches;
 
 fn record_to_json(record: &CaptureRecord, history_root: Option<&Path>) -> Value {
     // No path while the image isn't on disk: a record whose scrub after

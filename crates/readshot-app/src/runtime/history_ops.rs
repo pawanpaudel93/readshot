@@ -371,10 +371,8 @@ pub(crate) fn load_after_writes(
     }
     let read = || {
         coord
-            .history_list()
+            .history_record(id)
             .map_err(|e| e.to_string())?
-            .into_iter()
-            .find(|r| r.id == id)
             .ok_or_else(|| "the capture is no longer in History".to_string())
     };
     let loaded = (|| {

@@ -571,7 +571,7 @@ pub struct ComposeRequest {
 pub struct ComposedDoc {
     pub next: readshot_ui::editor::Snapshot,
     pub base: std::sync::Arc<image::RgbaImage>,
-    pub flattened: image::RgbaImage,
+    pub flattened: readshot_ui::editor::Flattened,
 }
 
 /// A compose result slot shared by the worker, its message and the
@@ -913,7 +913,7 @@ impl Status {
     }
 }
 
-/// Whether the 1 Hz status tick has work: a status that can still
+/// Whether the status tick has work: a status that can still
 /// auto-dismiss. Errors, warnings, an armed Discard and a live key
 /// guide stay, so they need no tick.
 pub fn status_tick_needed(ed: &EditorSession) -> bool {
@@ -1182,9 +1182,8 @@ pub struct EditorSession {
     pub press_remap: Option<PressRemap>,
     /// Tessellated-geometry cache for the annotation canvas. Shared
     /// (cheap-clone `Rc`) into the freshly-built `EditorCanvas` program
-    /// each `view()`. Background polling subscriptions (hotkey / tray /
-    /// url drains) force readshot-gpui to redraw every window on each tick; with
-    /// this cache those idle redraws reuse the previous geometry instead
+    /// each `view()`. A message for any window redraws them all; with
+    /// this cache those redraws reuse the previous geometry instead
     /// of re-tessellating every annotation. The runtime clears it on
     /// editor messages (which is the only path that changes what the
     /// canvas paints), so live drags still re-render.
@@ -1397,7 +1396,10 @@ impl EditorSession {
         Self::new_with_display_scale(image, 1.0)
     }
 
-    pub fn new_with_display_scale(image: image::RgbaImage, display_scale: f32) -> Self {
+    pub fn new_with_display_scale(
+        image: impl Into<std::sync::Arc<image::RgbaImage>>,
+        display_scale: f32,
+    ) -> Self {
         let mut model = Model::new(image);
         let (image_handle, shown, display_dirty) = initial_display(&mut model);
         let output_checkpoint = EditorOutputCheckpoint(model.snapshot());
@@ -1481,7 +1483,7 @@ impl EditorSession {
     }
 
     pub fn from_history_with_display_scale(
-        image: image::RgbaImage,
+        image: impl Into<std::sync::Arc<image::RgbaImage>>,
         record: CaptureRecord,
         display_scale: f32,
     ) -> Self {
@@ -2181,7 +2183,7 @@ impl EditorSession {
         let y1 = (rect.y + rect.height).min(flat.height() as f32);
         let w = (x1 - x0).max(1.0).round() as u32;
         let h = (y1 - y0).max(1.0).round() as u32;
-        let img = image::imageops::crop_imm(flat, x0 as u32, y0 as u32, w, h).to_image();
+        let img = readshot_core::resample::crop(flat, x0 as u32, y0 as u32, w, h);
         self.image_handle = readshot_gpui::widget::image::Handle::from_rgba(
             img.width(),
             img.height(),
@@ -2482,7 +2484,7 @@ mod tests {
         ComposedDoc {
             next: readshot_ui::editor::Snapshot::default(),
             base,
-            flattened,
+            flattened: flattened.into(),
         }
     }
 
