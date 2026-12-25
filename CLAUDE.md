@@ -27,8 +27,8 @@ file in sync when the rules change.
 
 ## Where to look first
 
-* Architecture overview, build/test commands (including the one
-  ignored test, a manual benchmark), the `test-fixtures` and
+* Architecture overview, build/test commands (including the
+  ignored tests, manual benchmarks), the `test-fixtures` and
   `integration` test features, internal argv routes
   (`__interactive-capture`, `--launched-at-login`, `readshot://`) and
   logging, common-change matrix, the `runtime` module map, the

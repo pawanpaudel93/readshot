@@ -65,16 +65,21 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
 ```
 
-One test is ignored on purpose: `ui_thread_time_of_rotate_and_undo_at_96_mp`
-(`readshot-app/src/runtime/tests/large_documents.rs`) is a manual
-benchmark. It asserts nothing and prints how long rotate, undo, redo,
-an annotation and an added part keep the UI thread busy on a ~96 MP
-document. Run it in release when a change touches `compose_jobs` or the
-editor's render path, and compare against a run on `main`:
+Three tests are ignored on purpose: they are manual benchmarks of
+`readshot-app` that assert nothing and print how long the UI thread is
+busy with rotate, undo, redo, an annotation and an added part on a
+~96 MP document (`runtime/tests/large_documents.rs`) and with a History
+search (`runtime/tests/history_browser.rs`), and how long a scrolled
+frame takes to judge (`runtime/scroll.rs`). Run them in release when a
+change touches that code, and compare against a run on `main`:
 
 ```bash
-cargo test --release -p readshot-app --lib ui_thread_time -- --ignored --nocapture
+cargo test --release -p readshot-app --lib time -- --ignored --nocapture
 ```
+
+`crates/*/examples/perf_*.rs` measure the rest (PNG files, rendering,
+the History store, OCR, MCP, the running app); each says how to run it
+at its top.
 
 Cargo features for tests:
 
@@ -188,6 +193,7 @@ under `$HOME` or typed strings (see the module doc).
 | Editor status line and toasts       | `readshot-app::editor` (`Status`, `StatusTone`, `set_status`), `readshot-app::runtime::toast` |
 | History window                      | `readshot-app::runtime::{history_ops,history_select,history_images}`, `readshot-core::history` |
 | Settings window                     | `readshot-app::runtime::{settings_ops,view}` (`settings_view`), `readshot-ui::settings` |
+| PNG files, pixel work on threads    | `readshot-core::{png,png_strips}`, `readshot-core::par` |
 | Scrolling capture                   | `readshot-app::runtime::scroll`, `readshot-core::scroll_stitch` |
 | Look and feel (colors, controls)    | `readshot-app::runtime::{tokens,ui_kit}`, `readshot-app::icons` |
 | In-app glyph (toolbar, buttons)     | `readshot-app::icons` (shared actions go through `icons::action`; the tests rasterise every glyph, `READSHOT_ICON_SHEET_DIR=dir` dumps them as PNGs) |
@@ -349,6 +355,11 @@ Over-masking is acceptable, under-masking never:
   none of it. GPUI returns `anyhow` errors: keep them inside the crate.
   `tiny-skia` for deterministic CPU rendering when a canvas isn't
   the right fit.
+* **An idle app sends no messages.** Every message builds and draws all
+  open windows again. For what can only be polled use
+  `readshot_gpui::time::poll`, which asks first, and `system::raised`
+  for what another thread can announce. A view that shows the time or a
+  file's present state needs its own wake-up (see `history_images`).
 * **All async work goes through `tokio`.** The coordinator and MCP
   server share the same runtime. Capturer / OCREngine traits are
   `async_trait + Send + Sync`.

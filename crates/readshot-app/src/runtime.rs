@@ -688,7 +688,7 @@ fn background_subscriptions(state: &App, subs: &mut Vec<Subscription<Message>>) 
         subs.push(
             time::poll(
                 Duration::from_millis(250),
-                history_images::history_view_is_stale,
+                history_images::history_view_turned_stale,
             )
             .map(|()| Message::NoOp),
         );

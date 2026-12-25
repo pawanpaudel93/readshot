@@ -22,6 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
 
+use chrono::{DateTime, Utc};
 use readshot_gpui::widget::image::Handle;
 
 /// What identifies a file's present contents.
@@ -97,17 +98,8 @@ struct HandleCache {
     generation: u64,
     /// Every file this build looked for, as it found it.
     looked_at: Vec<(PathBuf, Option<Stamp>)>,
-    built: Option<Minute>,
-}
-
-/// The view says how long ago captures were taken, in minutes.
-#[derive(Clone, Copy, PartialEq, Eq)]
-struct Minute(i64);
-
-impl Minute {
-    fn now() -> Self {
-        Self(chrono::Utc::now().timestamp().div_euclid(60))
-    }
+    /// When an age it shows ("2m") is next out of date.
+    ages_until: Option<DateTime<Utc>>,
 }
 
 impl HandleCache {
@@ -121,7 +113,7 @@ impl HandleCache {
             clock: 0,
             generation: 0,
             looked_at: Vec::new(),
-            built: None,
+            ages_until: None,
         }
     }
 
@@ -134,14 +126,20 @@ impl HandleCache {
         self.generation += 1;
         self.evict_before(self.generation.saturating_sub(1));
         self.looked_at.clear();
-        self.built = Some(Minute::now());
+        self.ages_until = None;
     }
 
     /// Whether a view built now would differ from the last one because of
-    /// the files or the clock, which send the app no message.
-    fn is_stale(&self, now: Minute) -> bool {
-        self.built.is_some_and(|at| at != now)
-            || self.looked_at.iter().any(|(p, was)| stamp(p) != *was)
+    /// the files or the clock, which send the app no message. Each change
+    /// is told once: a hidden window isn't built again until it shows.
+    fn turned_stale(&mut self, now: DateTime<Utc>) -> bool {
+        let mut stale = self.ages_until.take_if(|until| now >= *until).is_some();
+        for (path, was) in &mut self.looked_at {
+            let is = stamp(path);
+            stale |= is != *was;
+            *was = is;
+        }
+        stale
     }
 
     /// No History view is shown any more (the window closed): every
@@ -258,14 +256,21 @@ pub(crate) fn trim_history_image_cache() {
     }
 }
 
-/// Whether the History view on screen no longer matches the files it
-/// shows: a scrub, a restore or a new thumbnail replaced one from another
-/// thread, or a minute has passed. Polled while History is open, because
-/// the window is drawn again only for a message.
-pub(crate) fn history_view_is_stale() -> bool {
+/// The view being built shows an age that is out of date at `until`.
+pub(crate) fn history_ages_until(until: Option<DateTime<Utc>>) {
+    if let Ok(mut cache) = cache().lock() {
+        cache.ages_until = until;
+    }
+}
+
+/// Whether the last built History view stopped matching the files it
+/// shows (a scrub, a restore or a new thumbnail replaced one from another
+/// thread) or the ages it says, since this was last asked. Polled while
+/// History is open, because the window is drawn again only for a message.
+pub(crate) fn history_view_turned_stale() -> bool {
     cache()
         .lock()
-        .is_ok_and(|cache| cache.is_stale(Minute::now()))
+        .is_ok_and(|mut cache| cache.turned_stale(Utc::now()))
 }
 
 /// A handle showing the first of `paths` that exists, as it is on disk
@@ -325,29 +330,32 @@ mod tests {
     /// An open History must be drawn again when a scrub replaces an image
     /// under it, or it goes on showing the unredacted one.
     #[test]
-    fn a_view_is_stale_once_a_file_it_looked_for_changes_or_a_minute_passes() {
+    fn a_view_turns_stale_once_when_a_file_it_looked_for_or_an_age_changes() {
         let dir = tempfile::TempDir::new().unwrap();
         let (png, thumb) = (dir.path().join("a.png"), dir.path().join("a.thumb.png"));
         std::fs::write(&png, b"before").unwrap();
         let mut cache = HandleCache::new(1000, 10);
-        assert!(!cache.is_stale(Minute(0)), "nothing was built");
+        let at = |s| DateTime::from_timestamp(s, 0).unwrap();
+        assert!(!cache.turned_stale(at(0)), "nothing was built");
         let build = |cache: &mut HandleCache| {
             cache.begin_build();
-            cache.built = Some(Minute(7));
+            cache.ages_until = Some(at(61));
             assert!(cache.existing(&thumb).is_none());
             cache.existing(&png).expect("the file exists");
         };
         build(&mut cache);
-        assert!(!cache.is_stale(Minute(7)));
-        assert!(cache.is_stale(Minute(8)));
+        assert!(!cache.turned_stale(at(60)));
+        assert!(cache.turned_stale(at(61)));
+        assert!(!cache.turned_stale(at(62)), "told once");
         let staged = dir.path().join("stage");
         std::fs::write(&staged, b"redacted").unwrap();
         std::fs::rename(&staged, &png).unwrap();
-        assert!(cache.is_stale(Minute(7)), "replaced");
+        assert!(cache.turned_stale(at(0)), "replaced");
+        assert!(!cache.turned_stale(at(0)), "told once");
         build(&mut cache);
-        assert!(!cache.is_stale(Minute(7)));
+        assert!(!cache.turned_stale(at(0)));
         std::fs::write(&thumb, b"thumbnail").unwrap();
-        assert!(cache.is_stale(Minute(7)), "the missing one appeared");
+        assert!(cache.turned_stale(at(0)), "the missing one appeared");
     }
 
     #[test]

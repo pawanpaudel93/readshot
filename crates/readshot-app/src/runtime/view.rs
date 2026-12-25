@@ -908,6 +908,26 @@ pub(crate) fn history_age_label(
     }
 }
 
+/// Until when [`history_age_label`] goes on saying what it says at `now`.
+/// At most an hour, so a clock change is caught up with.
+fn history_age_until(
+    at: chrono::DateTime<chrono::Local>,
+    now: chrono::DateTime<chrono::Local>,
+) -> chrono::DateTime<chrono::Local> {
+    use chrono::Duration;
+    let into_day = now.time() - chrono::NaiveTime::MIN;
+    let mut left = (Duration::days(1) - into_day).min(Duration::hours(1));
+    if at.date_naive() == now.date_naive() {
+        let age = now - at;
+        let next = match age.num_minutes().max(0) {
+            mins @ 0..60 => Duration::minutes(mins + 1),
+            mins => Duration::hours(mins / 60 + 1),
+        };
+        left = left.min(next - age);
+    }
+    now + left
+}
+
 /// First non-blank OCR line, trimmed — the row title.
 pub(crate) fn history_first_line(text: Option<&str>) -> Option<&str> {
     text?.lines().map(str::trim).find(|l| !l.is_empty())
@@ -1355,6 +1375,12 @@ fn history_split<'a>(
             (*r, shown)
         })
         .collect();
+    super::history_images::history_ages_until(
+        page.iter()
+            .map(|(r, _)| history_age_until(r.captured_at.with_timezone(&chrono::Local), now))
+            .min()
+            .map(|t| t.to_utc()),
+    );
     let pictures: Vec<_> = page.iter().filter_map(|(_, shown)| shown.clone()).collect();
     let row_at = move |i: usize| -> Element<'a, Message> {
         let (r, shown): &(&'a readshot_core::CaptureRecord, _) = &page[i];
@@ -5757,8 +5783,8 @@ mod tests {
     use super::ocr_language_display_name;
     use super::{ellipsize, history_title_budget, HISTORY_LIST_WIDTH};
     use super::{
-        highlight_spans, history_age_label, history_first_line, history_selected_border,
-        history_selected_fill, history_word_count, uninstall_status_help,
+        highlight_spans, history_age_label, history_age_until, history_first_line,
+        history_selected_border, history_selected_fill, history_word_count, uninstall_status_help,
     };
     use crate::runtime::{DARK, LIGHT};
 
@@ -5933,6 +5959,36 @@ mod tests {
             .with_ymd_and_hms(2025, 12, 31, 9, 0, 0)
             .unwrap();
         assert_eq!(history_age_label(old, now), "Dec 31, 2025");
+    }
+
+    /// Nothing redraws an idle History before `history_age_until`: the
+    /// label may not change earlier, and does change then.
+    #[test]
+    fn an_age_label_holds_exactly_until_it_says() {
+        use chrono::{Duration, TimeZone};
+        let at = chrono::Local
+            .with_ymd_and_hms(2026, 9, 27, 21, 58, 1)
+            .unwrap();
+        let mut now = at - Duration::seconds(30);
+        let mut said = Vec::new();
+        while now < at + Duration::hours(4) {
+            let label = history_age_label(at, now);
+            let until = history_age_until(at, now);
+            assert!(until > now);
+            let mut t = now;
+            while t < until {
+                assert_eq!(history_age_label(at, t), label, "{t}");
+                t += Duration::seconds(1);
+            }
+            assert!(
+                said.last() != Some(&label) || label == "Yesterday",
+                "{label} twice"
+            );
+            said.push(label);
+            now = until;
+        }
+        assert_eq!(said[..3], ["now", "1m", "2m"]);
+        assert_eq!(said[59..63], ["59m", "1h", "2h", "Yesterday"]);
     }
 
     #[test]
