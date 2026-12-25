@@ -12,7 +12,7 @@
 //! runner.
 
 use ab_glyph::{Font as _, FontRef, PxScale, PxScaleFont, ScaleFont as _};
-use image::{Rgba as ImgRgba, RgbaImage};
+use image::RgbaImage;
 use tiny_skia::{
     FillRule, LineCap, LineJoin, Mask, Paint, PathBuilder, Pixmap, Rect as SkRect, Shader, Stroke,
     StrokeDash, Transform,
@@ -24,6 +24,7 @@ use crate::annotation::{
 use crate::arrowhead::ArrowheadTriangle;
 use crate::filters::{blur_rect, pixelate_rect};
 use crate::geom::PointLike;
+use crate::par::{all_chunks, for_row_bands};
 use crate::{arrowhead, line_geom, RectLike};
 
 /// Bundled JetBrains Mono Regular font bytes (OFL 1.1).
@@ -101,6 +102,18 @@ pub fn contrast_ink(fill: Rgba) -> Rgba {
     } else {
         Rgba::OPAQUE_WHITE
     }
+}
+
+/// Whether [`render`] of `model` over `base` is `base` itself, pixel for
+/// pixel, so a caller can share the image instead of copying it: nothing
+/// is drawn, and it is opaque (a translucent pixel's colour is rounded on
+/// its way through the renderer).
+pub fn renders_unchanged(base: &RgbaImage, model: &[Annotation]) -> bool {
+    let renderable = |side: u32| (1..=crate::document::MAX_DOC_SIDE).contains(&side);
+    model.is_empty()
+        && renderable(base.width())
+        && renderable(base.height())
+        && all_chunks(base.as_raw(), 1 << 20, is_opaque)
 }
 
 /// Render `model` over `base` and return the flattened result.
@@ -270,7 +283,7 @@ pub fn render(base: &RgbaImage, model: &[Annotation]) -> RgbaImage {
         }
     }
 
-    pixmap_to_image(&pixmap)
+    pixmap_to_image(pixmap)
 }
 
 /// One magnifier callout: a nearest-neighbour copy of the composed
@@ -503,7 +516,6 @@ fn blit_base(pixmap: &mut Pixmap, base: &RgbaImage, offset: (f32, f32)) {
     let ph = pixmap.height() as i32;
     let bw = base.width() as i32;
     let bh = base.height() as i32;
-    let data = pixmap.data_mut();
 
     // Pixmap rows that overlap the (offset) base image.
     let px0 = ox.max(0);
@@ -514,82 +526,78 @@ fn blit_base(pixmap: &mut Pixmap, base: &RgbaImage, offset: (f32, f32)) {
         return;
     }
 
-    // Screenshots are almost always fully opaque, and at alpha 255 the
-    // straight→premultiplied conversion is the identity — each
-    // overlapping row is then a plain memcpy instead of per-pixel
-    // multiply/divide over the whole frame.
-    let opaque = base
-        .as_raw()
+    let (stride, src_stride) = (pw as usize * 4, bw as usize * 4);
+    let row_bytes = (px1 - px0) as usize * 4;
+    let (dst_x, src_x) = (px0 as usize * 4, (px0 - ox) as usize * 4);
+    let src = &base.as_raw()[(py0 - oy) as usize * src_stride..];
+    let rows = py0 as usize * stride..py1 as usize * stride;
+    let pixels = (px1 - px0) as usize * (py1 - py0) as usize;
+    for_row_bands(
+        &mut pixmap.data_mut()[rows],
+        stride,
+        pixels,
+        |first, band| {
+            let src = src[first * src_stride..].chunks_exact(src_stride);
+            for (dst, src) in band.chunks_exact_mut(stride).zip(src) {
+                let dst = &mut dst[dst_x..dst_x + row_bytes];
+                dst.copy_from_slice(&src[src_x..src_x + row_bytes]);
+                premultiply(dst);
+            }
+        },
+    );
+}
+
+/// Whether every RGBA pixel is opaque: premultiplied and straight colours
+/// are then the same bytes.
+pub(crate) fn is_opaque(pixels: &[u8]) -> bool {
+    pixels
         .as_chunks::<4>()
         .0
         .iter()
-        .all(|p| p[3] == u8::MAX);
-    if opaque {
-        let row_len = ((px1 - px0) as usize) * 4;
-        let src_data = base.as_raw();
-        for py in py0..py1 {
-            let by = py - oy;
-            let src_start = ((by * bw) + (px0 - ox)) as usize * 4;
-            let dst_start = (py * pw + px0) as usize * 4;
-            data[dst_start..dst_start + row_len]
-                .copy_from_slice(&src_data[src_start..src_start + row_len]);
-        }
+        .fold(u8::MAX, |alpha, p| alpha & p[3])
+        == u8::MAX
+}
+
+/// Straight to premultiplied RGBA, in place. Screenshots are almost always
+/// opaque, and then it changes nothing.
+fn premultiply(row: &mut [u8]) {
+    if is_opaque(row) {
         return;
     }
-
-    for py in py0..py1 {
-        for px in px0..px1 {
-            let bx = px - ox;
-            let by = py - oy;
-            let pixel = base.get_pixel(bx as u32, by as u32);
-            let [r, g, b, a] = pixel.0;
-            // image::RgbaImage is straight (non-premultiplied) RGBA; the
-            // pixmap is premultiplied. For typical screen captures alpha is
-            // 255 so this is identity, but the math handles transparent
-            // bases correctly.
-            let pr = ((r as u16 * a as u16 + 127) / 255) as u8;
-            let pg = ((g as u16 * a as u16 + 127) / 255) as u8;
-            let pb = ((b as u16 * a as u16 + 127) / 255) as u8;
-            let i = (py * pw + px) as usize * 4;
-            data[i] = pr;
-            data[i + 1] = pg;
-            data[i + 2] = pb;
-            data[i + 3] = a;
-        }
+    for p in row.as_chunks_mut::<4>().0 {
+        let [r, g, b, a] = p.map(u16::from);
+        let mul = |c: u16| ((c * a + 127) / 255) as u8;
+        *p = [mul(r), mul(g), mul(b), p[3]];
     }
 }
 
-fn pixmap_to_image(pixmap: &Pixmap) -> RgbaImage {
-    let w = pixmap.width();
-    let h = pixmap.height();
-    let data = pixmap.data();
-    // Fully-opaque output (the common screenshot case): premultiplied
-    // and straight RGBA are byte-identical, so the conversion is one
-    // buffer copy.
-    if data.as_chunks::<4>().0.iter().all(|p| p[3] == u8::MAX) {
-        return RgbaImage::from_raw(w, h, data.to_vec())
-            .expect("pixmap buffer matches its own dimensions");
+/// Premultiplied to straight RGBA, in place.
+fn unpremultiply(row: &mut [u8]) {
+    if is_opaque(row) {
+        return;
     }
-    let mut img = RgbaImage::new(w, h);
-    for (i, p) in img.pixels_mut().enumerate() {
-        let pr = data[i * 4];
-        let pg = data[i * 4 + 1];
-        let pb = data[i * 4 + 2];
-        let pa = data[i * 4 + 3];
-        let (r, g, b) = if pa == 0 {
-            (0, 0, 0)
-        } else {
-            let a = pa as u16;
-            let half = a / 2;
-            (
-                ((pr as u16 * 255 + half) / a).min(255) as u8,
-                ((pg as u16 * 255 + half) / a).min(255) as u8,
-                ((pb as u16 * 255 + half) / a).min(255) as u8,
-            )
+    for p in row.as_chunks_mut::<4>().0 {
+        *p = match p[3] {
+            0 => [0; 4],
+            u8::MAX => *p,
+            alpha => {
+                let a = u16::from(alpha);
+                let div = |c: u8| ((u16::from(c) * 255 + a / 2) / a).min(255) as u8;
+                [div(p[0]), div(p[1]), div(p[2]), alpha]
+            }
         };
-        *p = ImgRgba([r, g, b, pa]);
     }
-    img
+}
+
+/// The finished pixmap as a straight-alpha image, in its own buffer.
+fn pixmap_to_image(pixmap: Pixmap) -> RgbaImage {
+    let (w, h) = (pixmap.width(), pixmap.height());
+    let mut data = pixmap.take();
+    let stride = w as usize * 4;
+    for_row_bands(&mut data, stride, w as usize * h as usize, |_, band| {
+        band.chunks_exact_mut(stride).for_each(unpremultiply);
+    });
+    RgbaImage::from_raw(w, h, data).expect("pixmap buffer matches its own dimensions")
 }
 
 // ---------------------------------------------------------------------------
@@ -636,18 +644,36 @@ fn apply_spotlights(pixmap: &mut Pixmap, model: &[Annotation], offset: (f32, f32
         };
         mask.fill_path(&path, FillRule::Winding, true, Transform::identity());
     }
-    let coverage = mask.data().to_vec();
-    let data = pixmap.data_mut();
-    for (i, cov) in coverage.iter().enumerate() {
-        let keep = 1.0 - dim * (1.0 - *cov as f32 / 255.0);
-        if keep >= 1.0 {
-            continue;
-        }
-        // Premultiplied: scaling RGB at fixed alpha darkens toward black.
-        for c in &mut data[i * 4..i * 4 + 3] {
-            *c = (*c as f32 * keep).round() as u8;
-        }
-    }
+    // Premultiplied: scaling RGB at fixed alpha darkens toward black. What
+    // a channel becomes depends only on it and the mask's coverage.
+    let dimmed: Vec<[u8; 256]> = (0..=u8::MAX)
+        .map(|cov| {
+            let keep = 1.0 - dim * (1.0 - f32::from(cov) / 255.0);
+            std::array::from_fn(|c| {
+                if keep >= 1.0 {
+                    c as u8
+                } else {
+                    (c as f32 * keep).round() as u8
+                }
+            })
+        })
+        .collect();
+    let width = pixmap.width() as usize;
+    let coverage = mask.data();
+    for_row_bands(
+        pixmap.data_mut(),
+        width * 4,
+        coverage.len(),
+        |first, band| {
+            let coverage = &coverage[first * width..];
+            for (p, cov) in band.as_chunks_mut::<4>().0.iter_mut().zip(coverage) {
+                let dimmed = &dimmed[usize::from(*cov)];
+                for c in &mut p[..3] {
+                    *c = dimmed[usize::from(*c)];
+                }
+            }
+        },
+    );
 }
 
 fn shift_point(p: PointLike, offset: (f32, f32)) -> PointLike {
@@ -1565,7 +1591,7 @@ mod tests {
     fn solid_base(w: u32, h: u32, rgb: [u8; 3]) -> RgbaImage {
         let mut img = RgbaImage::new(w, h);
         for px in img.pixels_mut() {
-            *px = ImgRgba([rgb[0], rgb[1], rgb[2], 255]);
+            *px = image::Rgba([rgb[0], rgb[1], rgb[2], 255]);
         }
         img
     }
@@ -1981,5 +2007,82 @@ mod tests {
         assert_eq!(out.get_pixel(24, 33).0, [0, 0, 255, 255], "disc fill");
         let p = out.get_pixel(24, 24);
         assert!(p[0] > 200 && p[1] > 200, "white cross at the centre: {p:?}");
+    }
+
+    #[test]
+    fn renders_unchanged_only_when_the_render_is_the_base() {
+        let opaque = RgbaImage::from_fn(9, 7, |x, y| image::Rgba([x as u8, y as u8, 3, 255]));
+        assert!(renders_unchanged(&opaque, &[]));
+        assert!(render(&opaque, &[]) == opaque);
+        let crop = Annotation::Crop {
+            rect: RectLike::new(0.0, 0.0, 4.0, 4.0),
+        };
+        assert!(!renders_unchanged(&opaque, &[crop]));
+        // Colour under a transparent pixel is lost by the renderer.
+        let mut hole = opaque;
+        hole.put_pixel(8, 6, image::Rgba([90, 90, 90, 0]));
+        assert!(!renders_unchanged(&hole, &[]));
+        assert!(render(&hole, &[]) != hole);
+        assert!(!renders_unchanged(&RgbaImage::new(0, 0), &[]));
+    }
+
+    /// Copying the base in, dimming around a spotlight and copying the
+    /// result out, one pixel at a time from the definition.
+    #[test]
+    fn crop_alpha_and_spotlight_match_a_pixel_by_pixel_reference() {
+        use crate::test_images::{noise, Rng};
+        let mut rng = Rng::new(31);
+        for case in 0..200u32 {
+            // Now and then large enough for several threads.
+            let max = if case % 50 == 0 { 1300 } else { 60 };
+            let base = noise(&mut rng, max);
+            let (w, h) = base.dimensions();
+            let mut model = Vec::new();
+            let (mut x0, mut y0, mut out_w, mut out_h) = (0, 0, w, h);
+            if rng.next() & 1 == 0 {
+                (x0, y0) = (rng.range(0, w - 1), rng.range(0, h - 1));
+                (out_w, out_h) = (rng.range(1, w - x0), rng.range(1, h - y0));
+                model.push(Annotation::Crop {
+                    rect: RectLike::new(x0 as f32, y0 as f32, out_w as f32, out_h as f32),
+                });
+            }
+            let dim = rng.range(0, 100) as f32 / 100.0;
+            // On whole pixels, so its mask is exactly inside or outside.
+            let spot = (rng.next() & 1 == 0).then(|| {
+                let (x, y) = (rng.range(0, w - 1), rng.range(0, h - 1));
+                (x, y, x + rng.range(1, w), y + rng.range(1, h))
+            });
+            if let Some((sx0, sy0, sx1, sy1)) = spot {
+                model.push(Annotation::Spotlight {
+                    rect: RectLike::new(
+                        sx0 as f32,
+                        sy0 as f32,
+                        (sx1 - sx0) as f32,
+                        (sy1 - sy0) as f32,
+                    ),
+                    shape: SpotlightShape::Rectangle,
+                    dim,
+                });
+            }
+            let expected = RgbaImage::from_fn(out_w, out_h, |x, y| {
+                let (x, y) = (x + x0, y + y0);
+                let [r, g, b, a] = base.get_pixel(x, y).0;
+                let lit = spot.is_none_or(|(sx0, sy0, sx1, sy1)| {
+                    (sx0..sx1).contains(&x) && (sy0..sy1).contains(&y)
+                });
+                let channel = |c: u8| {
+                    let mut c = ((u32::from(c) * u32::from(a) + 127) / 255) as u8;
+                    if !lit {
+                        c = (c as f32 * (1.0 - dim.clamp(0.0, 0.95))).round() as u8;
+                    }
+                    match u32::from(a) {
+                        0 => 0,
+                        a => ((u32::from(c) * 255 + a / 2) / a).min(255) as u8,
+                    }
+                };
+                image::Rgba([channel(r), channel(g), channel(b), a])
+            });
+            assert!(render(&base, &model) == expected, "case {case}: {model:?}");
+        }
     }
 }
