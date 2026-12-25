@@ -917,24 +917,36 @@ impl FsHistoryStore {
             .join(format!("{}.thumb.png", record.id))
     }
 
-    /// Remove every staging file of `record` (`<id>.*.stage*.png`, and
+    /// Remove every staging file of `records` (`<id>.*.stage*.png`, and
     /// `write_atomic` temps `<id>.*.tmp.*`): a crash can leave one holding
     /// unredacted bytes or OCR text, and a deleted or pruned record must
-    /// not keep any of its data on disk.
-    fn remove_staging_for(&self, record: &CaptureRecord) {
-        let abs_png = self.root.join(Self::png_path(record));
-        let Some(dir) = abs_png.parent() else {
-            return;
-        };
-        let Ok(files) = fs::read_dir(dir) else {
-            return;
-        };
-        let prefix = format!("{}.", record.id);
-        for file in files.flatten() {
-            let name = file.file_name();
-            let name = name.to_string_lossy();
-            if is_leftover_write(&name) && name.starts_with(&prefix) {
-                let _ = fs::remove_file(file.path());
+    /// not keep any of its data on disk. Each folder is read once, however
+    /// many of its records go; one that resolves outside the root (a
+    /// symlinked `YYYY/MM`) is left alone.
+    fn remove_staging_of(&self, records: &[CaptureRecord]) {
+        use std::collections::{HashMap, HashSet};
+        let mut folders: HashMap<PathBuf, HashSet<String>> = HashMap::new();
+        for record in records {
+            let abs_png = self.root.join(Self::png_path(record));
+            if let Some(dir) = abs_png.parent() {
+                let ids = folders.entry(dir.to_path_buf()).or_default();
+                ids.insert(record.id.to_string());
+            }
+        }
+        for (dir, ids) in folders {
+            if !self.resolves_inside_root(&dir.join("any")) {
+                continue;
+            }
+            let Ok(files) = fs::read_dir(dir) else {
+                continue;
+            };
+            for file in files.flatten() {
+                let name = file.file_name();
+                let name = name.to_string_lossy();
+                let of_these = || name.split_once('.').is_some_and(|(id, _)| ids.contains(id));
+                if is_leftover_write(&name) && of_these() {
+                    let _ = fs::remove_file(file.path());
+                }
             }
         }
     }
@@ -1317,8 +1329,9 @@ impl FsHistoryStore {
         r
     }
 
-    /// Remove a deleted record's thumbnail and staging files, unless their
-    /// directory resolves outside the root (a symlinked `YYYY/MM`).
+    /// Remove a deleted record's thumbnail and set-aside image, unless their
+    /// directory resolves outside the root (a symlinked `YYYY/MM`). Its
+    /// staging files: [`Self::remove_staging_of`].
     fn remove_derived_files(&self, record: &CaptureRecord) {
         let thumb = self.root.join(Self::thumbnail_path(record));
         if !self.resolves_inside_root(&thumb) {
@@ -1331,7 +1344,6 @@ impl FsHistoryStore {
         }
         let _ = fs::remove_file(thumb);
         self.drop_withheld(record);
-        self.remove_staging_for(record);
     }
 
     /// Whether `path`'s directory, with every symlink resolved, is still
@@ -1703,6 +1715,13 @@ impl HistoryStore for FsHistoryStore {
         // Anything not in `kept` is removed from disk. ID-based filtering
         // tolerates duplicate `captured_at` values.
         let kept_ids: std::collections::HashSet<Uuid> = kept.iter().map(|e| e.id).collect();
+        let dropped: Vec<CaptureRecord> = index
+            .records
+            .iter()
+            .filter(|e| !kept_ids.contains(&e.id))
+            .map(Self::record_for_paths)
+            .collect();
+        self.remove_staging_of(&dropped);
         for entry in &index.records {
             if !kept_ids.contains(&entry.id) {
                 if let Some(why) = self.removal_refused(entry) {
@@ -1714,24 +1733,9 @@ impl HistoryStore for FsHistoryStore {
                         entry.id
                     );
                 }
-                let record_for_path = CaptureRecord {
-                    id: entry.id,
-                    captured_at: entry.captured_at,
-                    width_px: 0,
-                    height_px: 0,
-                    display_id: String::new(),
-                    ocr_text: None,
-                    annotation_model: Vec::new(),
-                    redacted: false,
-                    redactions: Vec::new(),
-                    redactions_complete: false,
-                    scrub_pending: false,
-                    pending_image: None,
-                    geometry_id: None,
-                };
                 // Image files (a set-aside unredacted copy among them)
                 // before the sidecar: a crash between leaves none behind.
-                self.remove_derived_files(&record_for_path);
+                self.remove_derived_files(&Self::record_for_paths(entry));
                 self.remove_entry_files(entry);
             }
         }
@@ -1962,6 +1966,7 @@ impl HistoryStore for FsHistoryStore {
         };
         // Image files (a set-aside unredacted copy among them) before the
         // sidecar: a crash between leaves none behind.
+        self.remove_staging_of(std::slice::from_ref(&record_for_path));
         self.remove_derived_files(&record_for_path);
         self.remove_entry_files(&entry);
         index.updated_at = Some(Utc::now());
