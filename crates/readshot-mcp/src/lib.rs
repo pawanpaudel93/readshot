@@ -135,6 +135,10 @@ pub struct McpServer {
     history: Option<HistoryArchive>,
     /// Capture tools running at once: each holds a screen of pixels.
     captures: Arc<Semaphore>,
+    /// One look at the screen at a time. Portals take captures one by one,
+    /// and a capture's timeout must not run while it waits its turn behind
+    /// another's permission dialog.
+    screen: Arc<Semaphore>,
     /// One recognition at a time: it already uses every core, and a second
     /// one would only push both toward the engine's timeout.
     recognitions: Arc<Semaphore>,
@@ -156,6 +160,7 @@ impl McpServer {
             ocr,
             history: None,
             captures: Arc::new(Semaphore::new(MAX_CAPTURES)),
+            screen: Arc::new(Semaphore::new(1)),
             recognitions: Arc::new(Semaphore::new(1)),
         }
     }
@@ -449,11 +454,7 @@ impl McpServer {
     async fn tool_capture_region(&self, args: &Value) -> Result<Value, RpcErr> {
         validate_args_object(args, &["display", "rect", "scale", "hide_cursor"])?;
         let req = self.build_request(args).await?;
-        let img = self
-            .capturer
-            .capture_region(req)
-            .await
-            .map_err(capture_to_rpc)?;
+        let img = self.capture(req).await?;
         Ok(json!({ "image_base64": encode_png(img.into()).await? }))
     }
 
@@ -476,14 +477,14 @@ impl McpServer {
             })?;
         let window_id = WindowId(window_id.to_string());
         let ignore_shadows = parse_optional_bool(args, "ignore_shadows")?.unwrap_or(false);
-        let mut img = self
-            .capturer
-            .capture_window(WindowCaptureRequest {
-                window_id: window_id.clone(),
-                ignore_shadows,
-            })
-            .await
-            .map_err(capture_to_rpc)?;
+        let request = WindowCaptureRequest {
+            window_id: window_id.clone(),
+            ignore_shadows,
+        };
+        let turn = self.screen.acquire().await.ok();
+        let captured = self.capturer.capture_window(request).await;
+        drop(turn);
+        let mut img = captured.map_err(capture_to_rpc)?;
         if let Some(rect_value) = args.get("rect") {
             let rect = parse_rect_value(rect_value)?;
             let window_bounds = self.lookup_window_bounds(&window_id).await?;
@@ -505,11 +506,7 @@ impl McpServer {
             ],
         )?;
         let req = self.build_request(args).await?;
-        let img = self
-            .capturer
-            .capture_region(req)
-            .await
-            .map_err(capture_to_rpc)?;
+        let img = self.capture(req).await?;
         let result = self.recognise(ocr_request_from(args, img.into())?).await?;
         Ok(json!({
             "text": result.text,
@@ -530,11 +527,7 @@ impl McpServer {
             ],
         )?;
         let req = self.build_request(args).await?;
-        let img = self
-            .capturer
-            .capture_region(req)
-            .await
-            .map_err(capture_to_rpc)?;
+        let img = self.capture(req).await?;
         let img = Arc::new(img);
         let request = ocr_request_from(args, Arc::clone(&img))?;
         let (png, result) = tokio::join!(encode_png(img), self.recognise(request));
@@ -544,6 +537,12 @@ impl McpServer {
             "text": result.text,
             "average_confidence": result.average_confidence,
         }))
+    }
+
+    async fn capture(&self, request: CaptureRequest) -> Result<RgbaImage, RpcErr> {
+        let _turn = self.screen.acquire().await.ok();
+        let captured = self.capturer.capture_region(request).await;
+        captured.map_err(capture_to_rpc)
     }
 
     async fn recognise(&self, request: OCRRequest) -> Result<OCRResult, RpcErr> {

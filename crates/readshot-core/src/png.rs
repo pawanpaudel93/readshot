@@ -127,13 +127,9 @@ fn unfiltered_is_smaller(pixels: &Pixels<'_>) -> ImageResult<bool> {
     Ok(unfiltered < adaptive)
 }
 
+/// In blocks, so an image with a transparent corner is known early.
 fn is_opaque(img: &RgbaImage) -> bool {
-    // A block's alphas are combined without a branch per pixel, which the
-    // compiler turns into vector code.
-    img.as_raw().chunks(4096).all(|block| {
-        let alphas = block.as_chunks::<4>().0.iter().map(|p| p[3]);
-        alphas.fold(u8::MAX, |all, a| all & a) == u8::MAX
-    })
+    img.as_raw().chunks(4096).all(crate::render::is_opaque)
 }
 
 #[cfg(test)]

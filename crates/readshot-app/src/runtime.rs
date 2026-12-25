@@ -1988,7 +1988,7 @@ async fn copy_text_to_clipboard(text: String) -> Result<(), ClipboardError> {
 /// ([`OcrCopyError::Withheld`]), never copied.
 async fn ocr_then_copy(
     coord: CaptureCoordinator,
-    img: image::RgbaImage,
+    img: impl Into<Arc<image::RgbaImage>>,
     preferences: Preferences,
     remove_breaks: bool,
     mask: editor_ops::CopyAllMask,

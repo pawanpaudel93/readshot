@@ -1,5 +1,6 @@
 //! Splitting pixel work over a few scoped threads.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
 
 /// Pixels of work each thread must have: starting one costs tens of
@@ -55,20 +56,24 @@ pub(crate) fn for_row_bands<T: Send>(
 
 /// Whether `check` holds for every part of `data`, looked at in runs of
 /// `chunk` bytes by a few threads (a big image is mostly waiting for
-/// memory).
+/// memory). Every thread stops soon after one finds a part where it doesn't.
 pub(crate) fn all_chunks(data: &[u8], chunk: usize, check: impl Fn(&[u8]) -> bool + Sync) -> bool {
     let threads = threads_for(data.len() / 4);
     if threads == 1 {
         return data.chunks(chunk).all(check);
     }
     let chunks = Mutex::new(data.chunks(chunk));
-    let run = || loop {
-        let next = chunks.lock().unwrap_or_else(PoisonError::into_inner).next();
-        match next {
-            Some(part) if check(part) => {}
-            Some(_) => return false,
-            None => return true,
+    let failed = AtomicBool::new(false);
+    let run = || {
+        while !failed.load(Ordering::Relaxed) {
+            let next = chunks.lock().unwrap_or_else(PoisonError::into_inner).next();
+            match next {
+                Some(part) if check(part) => {}
+                Some(_) => failed.store(true, Ordering::Relaxed),
+                None => return true,
+            }
         }
+        false
     };
     std::thread::scope(|s| {
         let mut started = Vec::new();

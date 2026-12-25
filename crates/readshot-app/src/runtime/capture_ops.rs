@@ -645,10 +645,7 @@ pub(super) fn on_region_captured(
                     let coord = state.coordinator.clone();
                     let prefs = state.preferences.clone();
                     let mask = editor_ops::CopyAllMask::None;
-                    let copy = async {
-                        let image = std::sync::Arc::unwrap_or_clone(image);
-                        ocr_then_copy(coord, image, prefs, false, mask).await
-                    };
+                    let copy = ocr_then_copy(coord, image, prefs, false, mask);
                     Task::perform(copy, |r| {
                         Message::Capture(CaptureMsg::OverlayCopyTextDone(
                             r.map_err(|e| e.to_string()),
