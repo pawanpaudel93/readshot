@@ -701,19 +701,18 @@ fn fold_into_retries(retries: &mut [Retry], record: &CaptureRecord) {
 /// (and works on it) or is seen here and the record is left to it.
 fn finish_left_pending(store: &dyn HistoryStore, scrubs: &Scrubs) {
     store.sweep_withheld();
-    let Ok(records) = store.list() else {
+    let Ok(pending) = store.pending_scrubs() else {
         return;
     };
-    for record in records.iter().filter(|r| r.scrub_pending) {
+    for id in pending {
         let _gate = lock(&scrubs.book);
-        if lock(&scrubs.state).latest.contains_key(&record.id) {
+        if lock(&scrubs.state).latest.contains_key(&id) {
             continue;
         }
-        if let Err(e) = store.finish_pending_scrub(record.id) {
+        if let Err(e) = store.finish_pending_scrub(id) {
             tracing::warn!(
                 target: readshot_core::log::cat::HISTORY,
-                "couldn't finish the pending redaction of history record {}: {e}",
-                record.id
+                "couldn't finish the pending redaction of history record {id}: {e}"
             );
         }
     }
@@ -886,6 +885,18 @@ impl CaptureCoordinator {
         match &self.history {
             Some(h) => h.list(),
             None => Ok(Vec::new()),
+        }
+    }
+
+    /// Record `id` as [`Self::history_list`] has it, without reading the
+    /// others.
+    pub fn history_record(
+        &self,
+        id: readshot_core::Uuid,
+    ) -> Result<Option<CaptureRecord>, readshot_core::HistoryError> {
+        match &self.history {
+            Some(h) => h.get(id),
+            None => Ok(None),
         }
     }
 

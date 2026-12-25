@@ -341,11 +341,10 @@ impl McpServer {
     fn tool_recent_captures(&self, args: &Value) -> Result<Value, RpcErr> {
         let limit = parse_limit(args, 20)?;
         let history = self.history()?;
-        let records = history.store.list().map_err(history_to_rpc)?;
+        let records = history.store.recent(limit).map_err(history_to_rpc)?;
         Ok(json!({
             "captures": records
                 .into_iter()
-                .take(limit)
                 .map(|record| record_to_json(&record, history.root.as_deref()))
                 .collect::<Vec<_>>()
         }))
@@ -353,12 +352,12 @@ impl McpServer {
 
     fn tool_latest_capture(&self) -> Result<Value, RpcErr> {
         let history = self.history()?;
-        let mut records = history.store.list().map_err(history_to_rpc)?;
+        let records = history.store.recent(1).map_err(history_to_rpc)?;
         // An empty history is a normal state, not a server error.
         // Return `{"capture": null}` so MCP clients can distinguish
         // "no captures yet" from a backend failure.
-        let capture = match records.drain(..).next() {
-            Some(record) => record_to_json(&record, history.root.as_deref()),
+        let capture = match records.first() {
+            Some(record) => record_to_json(record, history.root.as_deref()),
             None => Value::Null,
         };
         Ok(json!({ "capture": capture }))
@@ -379,10 +378,10 @@ impl McpServer {
             message: format!("capture id `{id}` is not a valid UUID"),
         })?;
         let history = self.history()?;
-        let records = history.store.list().map_err(history_to_rpc)?;
-        let record = records
-            .into_iter()
-            .find(|record| record.id == parsed)
+        let record = history
+            .store
+            .get(parsed)
+            .map_err(history_to_rpc)?
             .ok_or_else(|| RpcErr {
                 code: codes::INVALID_PARAMS,
                 message: format!("capture `{id}` not found"),
@@ -405,12 +404,13 @@ impl McpServer {
         let needle = query.to_lowercase();
         let limit = parse_limit(args, 20)?;
         let history = self.history()?;
-        let records = history.store.list().map_err(history_to_rpc)?;
+        let records = history
+            .store
+            .search(&needle, limit)
+            .map_err(history_to_rpc)?;
         Ok(json!({
             "captures": records
                 .into_iter()
-                .filter(|record| record_matches(record, &needle))
-                .take(limit)
                 .map(|record| record_to_json(&record, history.root.as_deref()))
                 .collect::<Vec<_>>()
         }))
@@ -828,11 +828,6 @@ fn parse_limit(args: &Value, default: usize) -> Result<usize, RpcErr> {
         }
     }
 }
-
-// Search semantics shared with the app's history browser — single
-// source of truth in readshot-core (the two copies had drifted: this
-// one matched only OCR text plus a UTC-formatted timestamp).
-use readshot_core::history::record_matches_query as record_matches;
 
 fn record_to_json(record: &CaptureRecord, history_root: Option<&Path>) -> Value {
     // No path while the image isn't on disk: a record whose scrub after
