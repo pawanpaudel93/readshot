@@ -926,5 +926,18 @@ mod tests {
                 std::hint::black_box(preview_rows(&a, Some(180)));
             });
         }
+        // What the UI thread does for each accepted frame of a long page.
+        let mut session = crate::app::ScrollSession::new(
+            "display".into(),
+            readshot_core::geom::Rect::from_xywh(0.0, 0.0, 2880.0, 1800.0).unwrap(),
+            1.0,
+        );
+        let frame = std::sync::Arc::new(page(2880, 0, 1800));
+        let long = image::RgbaImage::new(PREVIEW_STRIP_W, PREVIEW_STRIP_MAX_H);
+        accept_scroll_frame(&mut session, frame.clone(), Some(long), None);
+        let rows = preview_rows(&frame, Some(180));
+        median("accept a frame, full strip, 180 new rows", || {
+            accept_scroll_frame(&mut session, frame.clone(), Some(rows.clone()), Some(180));
+        });
     }
 }

@@ -255,6 +255,24 @@ mod bench {
             xdo(&format!("mousemove {} {}\n{down}", list.0, list.1));
         });
         d.shot("history_scrolled");
+        // Few records match, so all of each other one is searched.
+        d.send(Message::History(HistoryMsg::SearchChanged(String::new())));
+        std::thread::sleep(SECOND);
+        let query = "number 1";
+        d.measure("history_type", query.len() as u32, || {
+            for end in 1..=query.len() {
+                d.send(Message::History(HistoryMsg::SearchChanged(
+                    query[..end].into(),
+                )));
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        });
+        std::thread::sleep(SECOND);
+        d.measure("history_rare_scroll", 200, || {
+            let down = "mousedown 5 mouseup 5 sleep 0.008\n".repeat(100);
+            let up = "mousedown 4 mouseup 4 sleep 0.008\n".repeat(100);
+            xdo(&format!("mousemove {} {}\n{down}{up}", list.0, list.1));
+        });
         d.send(Message::History(HistoryMsg::SearchChanged(String::new())));
     }
 
@@ -287,8 +305,9 @@ mod bench {
             d.send(Message::Editor(EditorMsg::Toolbar(
                 readshot_ui::ToolbarMessage::SelectTool(t),
             )));
-            // The canvas uses the tool of the last frame drawn.
-            std::thread::sleep(Duration::from_millis(500));
+            // The canvas uses the tool of the last frame drawn, and a huge
+            // image is still being redrawn from the step before.
+            std::thread::sleep(3 * SECOND);
         };
         d.measure("editor_hover", 300, || {
             xdo(&moves(300, |t| (cx - 300 + (t * 600.0) as i32, cy - 40)));
