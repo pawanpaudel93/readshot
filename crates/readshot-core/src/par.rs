@@ -18,26 +18,26 @@ fn threads_for(pixels: usize) -> usize {
 }
 
 /// Call `work(first_row, rows)` for consecutive bands that together cover
-/// `data`, whose rows are `row_bytes` long. `pixels` is how many pixels
+/// `data`, whose rows are `row_len` values long. `pixels` is how many pixels
 /// the work touches; it decides how many threads share the bands. Every
 /// band is done when this returns: the caller works too, so a thread the
 /// system refuses to start only makes it slower.
-pub(crate) fn for_row_bands(
-    data: &mut [u8],
-    row_bytes: usize,
+pub(crate) fn for_row_bands<T: Send>(
+    data: &mut [T],
+    row_len: usize,
     pixels: usize,
-    work: impl Fn(usize, &mut [u8]) + Sync,
+    work: impl Fn(usize, &mut [T]) + Sync,
 ) {
-    if data.is_empty() || row_bytes == 0 {
+    if data.is_empty() || row_len == 0 {
         return;
     }
     let threads = threads_for(pixels);
     if threads == 1 {
         return work(0, data);
     }
-    let rows = data.len().div_ceil(row_bytes);
+    let rows = data.len().div_ceil(row_len);
     let band = rows.div_ceil(threads);
-    let bands = Mutex::new(data.chunks_mut(band * row_bytes).enumerate());
+    let bands = Mutex::new(data.chunks_mut(band * row_len).enumerate());
     let run = || loop {
         let next = bands.lock().unwrap_or_else(PoisonError::into_inner).next();
         let Some((i, rows)) = next else { return };

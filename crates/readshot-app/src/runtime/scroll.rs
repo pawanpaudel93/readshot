@@ -4,6 +4,8 @@
 use super::*;
 
 use crate::app::Message;
+use readshot_core::resample::resize_rows_triangle;
+use readshot_core::scroll_stitch::{Accept, StripSearch, SummedRows};
 use readshot_gpui::Task;
 
 /// Hard limits for a single scrolling-capture session. Tuned so a
@@ -69,7 +71,6 @@ pub(crate) const RECENT_JOINS_MAX: usize = 64;
 /// one, else only the newly revealed bottom `new_rows`. Runs inside the
 /// existing `spawn_blocking` judge, never on the UI thread.
 pub(crate) fn preview_rows(frame: &image::RgbaImage, new_rows: Option<u32>) -> image::RgbaImage {
-    use image::imageops::{crop_imm, resize, FilterType};
     let (fw, fh) = frame.dimensions();
     let rows = new_rows.map_or(fh, |n| n.min(fh));
     if rows == 0 || fw == 0 {
@@ -83,8 +84,7 @@ pub(crate) fn preview_rows(frame: &image::RgbaImage, new_rows: Option<u32>) -> i
     let rows = rows.min(u32::try_from(kept_src_rows).unwrap_or(u32::MAX).max(1));
     let scale = PREVIEW_STRIP_W as f32 / fw as f32;
     let h = ((rows as f32 * scale).round() as u32).max(1);
-    let src = crop_imm(frame, 0, fh - rows, fw, rows).to_image();
-    resize(&src, PREVIEW_STRIP_W, h, FilterType::Triangle)
+    resize_rows_triangle(frame, fh - rows..fh, PREVIEW_STRIP_W, h)
 }
 
 /// Append newly revealed preview rows under the existing strip, keeping
@@ -416,9 +416,9 @@ pub(crate) fn looks_still(a: &image::RgbaImage, b: &image::RgbaImage) -> bool {
         while i < row_bytes {
             lo = lo.min(row_a[i]).min(row_a[i + 1]).min(row_a[i + 2]);
             hi = hi.max(row_a[i]).max(row_a[i + 1]).max(row_a[i + 2]);
-            diff += u64::from(diff_u8(row_a[i], row_b[i]))
-                + u64::from(diff_u8(row_a[i + 1], row_b[i + 1]))
-                + u64::from(diff_u8(row_a[i + 2], row_b[i + 2]));
+            diff += u64::from(row_a[i].abs_diff(row_b[i]))
+                + u64::from(row_a[i + 1].abs_diff(row_b[i + 1]))
+                + u64::from(row_a[i + 2].abs_diff(row_b[i + 2]));
             i += step;
         }
         if hi - lo < 16 {
@@ -436,7 +436,7 @@ pub(crate) fn looks_still(a: &image::RgbaImage, b: &image::RgbaImage) -> bool {
 /// both ways in `b`. Only downward motion may join the stitch, so an
 /// upward best match is [`ScrollMotion::Back`] rather than read as the
 /// nearest downward one, and a best match that doesn't stand out
-/// ([`readshot_core::scroll_stitch::match_stands_out`]) is
+/// ([`StripSearch::best`]) is
 /// [`ScrollMotion::Unplaced`].
 fn template_motion(a: &image::RgbaImage, b: &image::RgbaImage) -> (ScrollMotion, bool) {
     if a.dimensions() != b.dimensions() {
@@ -458,104 +458,32 @@ fn template_motion(a: &image::RgbaImage, b: &image::RgbaImage) -> (ScrollMotion,
     // the stitcher's placement (`scroll_motion`).
     let max_down = template_y;
     let max_up = h - strip_h - template_y;
-    let stride_x: u32 = 4;
-    let stride_y: u32 = 2;
-    let cost_at =
-        |y_b: u32| sad_scroll_strip(a, template_y, b, y_b, w, strip_h, (stride_x, stride_y));
-    let mut best_cost = cost_at(template_y);
-    let mut costs = vec![best_cost];
-    // Signed shift: positive = the page moved up the screen (scrolled
-    // down), negative = it moved down (scrolled back up).
-    let mut best_shift: i64 = 0;
-    // Scan outward from no motion. Equal-cost ties keep the smaller
-    // motion, so blank/repeated content does not look like a scroll.
-    for k in 1..=max_down.max(max_up) {
-        if k <= max_down {
-            let cost = cost_at(template_y - k);
-            costs.push(cost);
-            if cost < best_cost {
-                best_cost = cost;
-                best_shift = i64::from(k);
-            }
-        }
-        if k <= max_up {
-            let cost = cost_at(template_y + k);
-            costs.push(cost);
-            if cost < best_cost {
-                best_cost = cost;
-                best_shift = -i64::from(k);
-            }
-        }
-    }
-    let samples = u64::from(w.div_ceil(stride_x)) * u64::from(strip_h.div_ceil(stride_y)) * 3;
-    if !readshot_core::scroll_stitch::match_stands_out(best_cost, samples, &mut costs) {
-        return (ScrollMotion::Unplaced, false);
-    }
-    let Ok(down) = u32::try_from(best_shift) else {
-        return (ScrollMotion::Back, false);
+    let search = StripSearch {
+        a: &SummedRows::new(a, template_y..template_y + strip_h, 4),
+        top: template_y,
+        height: strip_h,
+        b: &SummedRows::new(b, 0..h, 4),
+        stride_y: 2,
     };
+    // Scan outward from no motion, down before up. Equal-cost ties keep the
+    // smaller motion, so blank/repeated content does not look like a scroll.
+    let candidates = std::iter::once(template_y).chain((1..=max_down.max(max_up)).flat_map(|k| {
+        let down = (k <= max_down).then(|| template_y - k);
+        let up = (k <= max_up).then(|| template_y + k);
+        down.into_iter().chain(up)
+    }));
+    let Some(found) = search.best(candidates, Accept::Any) else {
+        return (ScrollMotion::Unplaced, false);
+    };
+    // A strip found lower than it was: the page moved down the screen
+    // (scrolled back up).
+    if found.y > template_y {
+        return (ScrollMotion::Back, false);
+    }
     // Subsampled rows can tie the true offset with its neighbour; settle
     // an exact tie at full resolution, as the stitcher does.
-    let best_y = template_y - down;
-    let tied: Vec<u32> = [best_y + 1, best_y.wrapping_sub(1)]
-        .into_iter()
-        .filter(|&y| {
-            y <= template_y + max_up
-                && y >= template_y - max_down
-                && y != template_y + 1
-                && cost_at(y) == best_cost
-        })
-        .collect();
-    let y = readshot_core::scroll_stitch::break_subsampling_tie(best_y, &tied, |y| {
-        sad_scroll_strip(a, template_y, b, y, w, strip_h, (1, 1))
-    });
-    let exact =
-        best_cost <= samples.saturating_mul(readshot_core::scroll_stitch::MATCH_EXACT_MEAN_DIFF);
-    (ScrollMotion::Down(template_y - y), exact)
-}
-
-pub(crate) fn sad_scroll_strip(
-    a: &image::RgbaImage,
-    a_y: u32,
-    b: &image::RgbaImage,
-    b_y: u32,
-    w: u32,
-    strip_h: u32,
-    stride: (u32, u32),
-) -> u64 {
-    let (stride_x, stride_y) = stride;
-    // Row slices, not `get_pixel`: this runs for every candidate offset.
-    let row_bytes = w as usize * 4;
-    let (ra, rb) = (a.as_raw(), b.as_raw());
-    let (aw, bw) = (a.width() as usize * 4, b.width() as usize * 4);
-    let step = stride_x as usize * 4;
-    let mut sum: u64 = 0;
-    let mut y = 0u32;
-    while y < strip_h {
-        let ia = (a_y + y) as usize * aw;
-        let ib = (b_y + y) as usize * bw;
-        let row_a = &ra[ia..ia + row_bytes];
-        let row_b = &rb[ib..ib + row_bytes];
-        let mut i = 0;
-        let mut row_sum: u32 = 0;
-        while i < row_bytes {
-            row_sum += diff_u8(row_a[i], row_b[i])
-                + diff_u8(row_a[i + 1], row_b[i + 1])
-                + diff_u8(row_a[i + 2], row_b[i + 2]);
-            i += step;
-        }
-        sum += u64::from(row_sum);
-        y += stride_y;
-    }
-    sum
-}
-
-pub(crate) fn diff_u8(a: u8, b: u8) -> u32 {
-    if a > b {
-        (a - b) as u32
-    } else {
-        (b - a) as u32
-    }
+    let y = search.settle_tie(found, |y| y <= template_y);
+    (ScrollMotion::Down(template_y - y), found.exact)
 }
 
 /// Run the stitching algorithm on a background thread so it doesn't
@@ -940,5 +868,59 @@ mod tests {
         let big = image::RgbaImage::new(PREVIEW_STRIP_W, 3000);
         let s = append_preview_rows(Some(append_preview_rows(None, big.clone())), big);
         assert_eq!(s.height(), PREVIEW_STRIP_MAX_H);
+    }
+
+    /// A page of text-like rows, `h` px of it from row `y`.
+    fn page(w: u32, y: u32, h: u32) -> image::RgbaImage {
+        image::RgbaImage::from_fn(w, h, |x, row| {
+            let y = row + y;
+            let mut n = (x / 5).wrapping_mul(0x9e37_79b9) ^ (y / 3).wrapping_mul(0x85eb_ca6b);
+            n = (n ^ (n >> 15)).wrapping_mul(0x2c1b_3c6d);
+            let ink = y % 24 < 14 && (n >> 13) & 3 == 0;
+            let v = if ink { (n >> 24) as u8 } else { 250 };
+            image::Rgba([v, v, v, 255])
+        })
+    }
+
+    /// What one captured frame costs the judge's worker and the UI thread
+    /// while scrolling. A manual benchmark: it prints, `cargo test
+    /// --release -p readshot-app --lib time_to_judge -- --ignored
+    /// --nocapture`.
+    #[test]
+    #[ignore = "measurement; run in release"]
+    fn time_to_judge_a_scroll_frame() {
+        fn median(name: &str, mut work: impl FnMut()) {
+            work();
+            let mut ms: Vec<f64> = (0..7)
+                .map(|_| {
+                    let t = std::time::Instant::now();
+                    work();
+                    t.elapsed().as_secs_f64() * 1e3
+                })
+                .collect();
+            ms.sort_by(f64::total_cmp);
+            println!("{name:<44} median {:>8.2} ms  min {:>8.2} ms", ms[3], ms[0]);
+        }
+        for (w, h) in [(1200, 900), (2880, 1800)] {
+            let a = page(w, 1000, h);
+            for (what, y) in [
+                ("down 180", 1180),
+                ("still", 1000),
+                ("back up 90", 910),
+                ("jump past overlap", 9000),
+            ] {
+                let b = page(w, y, h);
+                println!("{w}x{h} {what}: {:?}", scroll_motion(&a, &b));
+                median(&format!("judge {w}x{h} {what}"), || {
+                    std::hint::black_box(scroll_motion(&a, &b));
+                });
+            }
+            median(&format!("preview {w}x{h} whole frame"), || {
+                std::hint::black_box(preview_rows(&a, None));
+            });
+            median(&format!("preview {w}x{h} 180 new rows"), || {
+                std::hint::black_box(preview_rows(&a, Some(180)));
+            });
+        }
     }
 }
