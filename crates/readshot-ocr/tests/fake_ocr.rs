@@ -15,7 +15,7 @@ fn dummy_request() -> OCRRequest {
         *px = Rgba([255, 255, 255, 255]);
     }
     OCRRequest {
-        image: img,
+        image: img.into(),
         languages: vec!["en".to_string()],
         use_language_correction: true,
     }

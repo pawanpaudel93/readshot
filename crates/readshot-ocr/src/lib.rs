@@ -20,6 +20,8 @@
 // sound (AGENTS.md, "Things to avoid").
 #![deny(clippy::undocumented_unsafe_blocks)]
 
+use std::sync::Arc;
+
 use async_trait::async_trait;
 use image::RgbaImage;
 use readshot_core::error::OCRError;
@@ -42,7 +44,9 @@ pub mod windows;
 /// the underlying API needs.
 #[derive(Clone, Debug)]
 pub struct OCRRequest {
-    pub image: RgbaImage,
+    /// Shared, not owned: a 5K capture is ~80 MB of pixels, and the same
+    /// ones also go to the editor and History.
+    pub image: Arc<RgbaImage>,
     /// BCP-47 language codes, ordered by priority. An empty list signals
     /// "use the engine's default" — typically the user's system locale.
     pub languages: Vec<String>,

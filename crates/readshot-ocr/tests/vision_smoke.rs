@@ -69,7 +69,7 @@ async fn recognises_rendered_text() {
     let engine = AppleVisionEngine::new();
     let result = engine
         .recognise(OCRRequest {
-            image: img,
+            image: img.into(),
             languages: vec!["en-US".to_string()],
             use_language_correction: true,
         })
@@ -95,7 +95,7 @@ async fn recognises_rendered_text_with_automatic_language_detection() {
     let engine = AppleVisionEngine::new();
     let result = engine
         .recognise(OCRRequest {
-            image: img,
+            image: img.into(),
             languages: Vec::new(),
             use_language_correction: true,
         })
@@ -121,7 +121,7 @@ async fn empty_white_image_returns_empty_text_not_error() {
     let engine = AppleVisionEngine::new();
     let result = engine
         .recognise(OCRRequest {
-            image: blank,
+            image: blank.into(),
             languages: vec!["en-US".to_string()],
             use_language_correction: false,
         })
@@ -140,7 +140,7 @@ async fn reports_word_boxes_inside_the_line() {
     let engine = AppleVisionEngine::new();
     let result = engine
         .recognise(OCRRequest {
-            image: img,
+            image: img.into(),
             languages: vec!["en-US".to_string()],
             use_language_correction: true,
         })

@@ -734,7 +734,7 @@ impl Cli {
                 let image_size = (img.width(), img.height());
                 let result = ocr
                     .recognise(OCRRequest {
-                        image: img,
+                        image: img.into(),
                         languages: languages.clone(),
                         use_language_correction: language_correction,
                     })
@@ -774,7 +774,7 @@ impl Cli {
                 let image_size = (img.width(), img.height());
                 let result = ocr
                     .recognise(OCRRequest {
-                        image: img,
+                        image: img.into(),
                         languages: languages.clone(),
                         use_language_correction: language_correction,
                     })
@@ -843,7 +843,7 @@ impl Cli {
                 }
                 let result = ocr
                     .recognise(OCRRequest {
-                        image: img,
+                        image: img.into(),
                         languages: languages.clone(),
                         use_language_correction: language_correction,
                     })
@@ -2725,7 +2725,7 @@ mod tests {
         );
         let gui = coord
             .recognise(OCRRequest {
-                image: img,
+                image: img.into(),
                 languages: Vec::new(),
                 use_language_correction: true,
             })

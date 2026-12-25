@@ -601,7 +601,7 @@ fn ocr_request_from(args: &Value, image: RgbaImage) -> Result<OCRRequest, RpcErr
     let languages = parse_optional_string_list(args, "languages")?.unwrap_or_default();
     let use_language_correction = parse_optional_bool(args, "language_correction")?.unwrap_or(true);
     Ok(OCRRequest {
-        image,
+        image: image.into(),
         languages,
         use_language_correction,
     })

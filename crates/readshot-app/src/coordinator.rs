@@ -1631,7 +1631,7 @@ mod tests {
         let coord = coordinator(Arc::new(FakePermissions::granted()));
         let img = image::RgbaImage::new(8, 8);
         let req = OCRRequest {
-            image: img,
+            image: img.into(),
             languages: vec![],
             use_language_correction: false,
         };
@@ -1651,7 +1651,7 @@ mod tests {
 
     fn request(w: u32, h: u32) -> OCRRequest {
         OCRRequest {
-            image: image::RgbaImage::new(w, h),
+            image: image::RgbaImage::new(w, h).into(),
             languages: vec![],
             use_language_correction: false,
         }

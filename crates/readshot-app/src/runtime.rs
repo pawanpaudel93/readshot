@@ -1593,10 +1593,10 @@ async fn persist_history(
         return;
     };
     let now = record.captured_at;
-    let img = img.into();
+    let img: Arc<image::RgbaImage> = img.into();
     let ocr = {
         let coord = coord.clone();
-        let req = ocr_request_for_image(image::RgbaImage::clone(&img), &preferences);
+        let req = ocr_request_for_image(Arc::clone(&img), &preferences);
         let mut output = output.clone();
         async move {
             let doc = coord.recognise_document(req).await;
@@ -2014,11 +2014,11 @@ async fn ocr_then_copy(
 }
 
 fn ocr_request_for_image(
-    image: image::RgbaImage,
+    image: impl Into<std::sync::Arc<image::RgbaImage>>,
     preferences: &Preferences,
 ) -> readshot_ocr::OCRRequest {
     readshot_ocr::OCRRequest {
-        image,
+        image: image.into(),
         languages: preferences.ocr_languages.clone(),
         use_language_correction: true,
     }

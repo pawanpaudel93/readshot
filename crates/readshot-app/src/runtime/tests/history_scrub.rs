@@ -591,7 +591,7 @@ async fn a_cropped_scrub_stores_its_redactions_in_the_stored_png_and_masks_reope
     let doc = app
         .coordinator
         .recognise_document(readshot_ocr::OCRRequest {
-            image: png,
+            image: png.into(),
             languages: Vec::new(),
             use_language_correction: true,
         })
