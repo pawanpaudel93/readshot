@@ -372,3 +372,106 @@ fn no_frame_is_the_source_image() {
         assert_eq!(out.dimensions(), img.dimensions());
     }
 }
+
+/// Any settings, not only the presets: the same layers drawn one whole
+/// rect after another with the retired renderer's helpers.
+#[test]
+fn any_settings_match_the_layers_drawn_one_by_one() {
+    use readshot_core::beautify::{output_geometry, Background, BeautifySettings, Gradient};
+    use readshot_core::beautify::{CanvasSize, Shadow};
+    let mut seed = 0x1234_5678u32;
+    let mut pick = |n: u32| {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        seed % n
+    };
+    for case in 0..250 {
+        // Now and then large enough for several threads.
+        let max = if case % 50 == 0 { 1400 } else { 90 };
+        let (w, h) = (1 + pick(max), 1 + pick(max));
+        let opaque = pick(2) == 0;
+        let mut img = RgbaImage::new(w, h);
+        for px in img.pixels_mut() {
+            *px = Rgba(pick(u32::MAX).to_le_bytes());
+            if opaque {
+                px[3] = 255;
+            }
+        }
+        let mut color = || pick(u32::MAX).to_le_bytes();
+        let (a, b, c, d) = (color(), color(), color(), color());
+        let settings = BeautifySettings {
+            background: match pick(3) {
+                0 => Background::Transparent,
+                1 => Background::Solid { rgba: a },
+                _ => Background::Gradient {
+                    gradient: Gradient { top: a, bottom: b },
+                },
+            },
+            padding: pick(60),
+            corner_radius: pick(33),
+            shadow: (pick(3) > 0).then(|| Shadow {
+                color: [c[0], c[1], c[2]],
+                offset: i64::from(pick(60)) - 30,
+                layers: pick(17),
+                alpha: c[3],
+            }),
+            mat: (pick(2) == 0).then_some(b),
+            border: (pick(2) == 0).then_some(d),
+            canvas: CanvasSize::ALL[pick(5) as usize],
+            balance: pick(2) == 0,
+        };
+        if settings.is_identity() {
+            continue;
+        }
+
+        let g = output_geometry(w, h, &settings).unwrap();
+        let src = image::imageops::resize(
+            &img,
+            g.image_w,
+            g.image_h,
+            image::imageops::FilterType::Triangle,
+        );
+        let mut expected = RgbaImage::new(g.width, g.height);
+        for (_, y, px) in expected.enumerate_pixels_mut() {
+            *px = Rgba(match settings.background {
+                Background::Transparent => [0; 4],
+                Background::Solid { rgba } => rgba,
+                Background::Gradient { gradient } => {
+                    let t = y as f32 / (g.height - 1).max(1) as f32;
+                    std::array::from_fn(|i| {
+                        let (a, b) = (gradient.top[i] as f32, gradient.bottom[i] as f32);
+                        (a + (b - a) * t).round() as u8
+                    })
+                }
+            });
+        }
+        let (x, y) = (i64::from(g.image_x), i64::from(g.image_y));
+        let radius = settings.corner_radius;
+        if let Some(s) = settings.shadow {
+            for layer in (1..=s.layers).rev() {
+                let spread = layer * 3;
+                let alpha = (u32::from(s.alpha) / layer).max(3) as u8;
+                legacy::draw_rounded_rect(
+                    &mut expected,
+                    x + s.offset - i64::from(spread),
+                    y + s.offset - i64::from(spread),
+                    g.image_w + spread * 2,
+                    g.image_h + spread * 2,
+                    radius + spread,
+                    [s.color[0], s.color[1], s.color[2], alpha],
+                );
+            }
+        }
+        let (w, h) = (g.image_w + 2, g.image_h + 2);
+        if let Some(mat) = settings.mat {
+            legacy::draw_rounded_rect(&mut expected, x - 1, y - 1, w, h, radius + 1, mat);
+        }
+        legacy::overlay_rounded_image(&mut expected, &src, g.image_x, g.image_y, radius);
+        if let Some(border) = settings.border {
+            legacy::draw_rounded_stroke(&mut expected, x - 1, y - 1, w, h, radius + 1, border);
+        }
+        let out = render(&img, &settings).unwrap();
+        assert!(out == expected, "case {case}: {settings:?}");
+    }
+}
