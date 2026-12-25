@@ -841,6 +841,8 @@ fn scroll_hud_footer<'a>(
 const HISTORY_LIST_WIDTH: f32 = 340.0;
 const HISTORY_THUMB_W: f32 = 64.0;
 const HISTORY_THUMB_H: f32 = 40.0;
+/// The thumbnail is taller than the two lines beside it.
+const HISTORY_ROW_H: f32 = HISTORY_THUMB_H + 2.0 * SP2;
 /// Below this detail-pane width the action row splits into two lines.
 const HISTORY_ACTIONS_STACK_BELOW: f32 = 400.0;
 
@@ -1325,7 +1327,7 @@ fn history_split<'a>(
     visible: &[&'a readshot_core::CaptureRecord],
     width: f32,
 ) -> Element<'a, Message> {
-    use readshot_gpui::widget::{image as image_widget, mouse_area};
+    use readshot_gpui::widget::{image as image_widget, mouse_area, rows};
 
     let list_w = if width >= HISTORY_LIST_WIDTH * 2.2 {
         HISTORY_LIST_WIDTH
@@ -1338,18 +1340,25 @@ fn history_split<'a>(
         return Space::new().into();
     };
 
-    // Render at most a page of rows. readshot-gpui has no virtual list, so
-    // an Unlimited-retention history would otherwise build a thumbnail
-    // widget for every record on open.
+    // At most a page of rows, of which only those in view are built. The
+    // images of all are looked up, so one replaced on disk is noticed.
     let page_limit = state.history_page_limit.max(1);
     let now = chrono::Local::now();
-    let mut list = column![].spacing(2).padding(SP2);
-    for r in visible.iter().take(page_limit) {
-        let shown = super::history_images::history_image([
-            history_thumbnail_path(root, r),
-            history_png_path(root, r),
-        ]);
-        let thumb: Element<'_, Message> = if let Some(handle) = shown {
+    let page: Vec<_> = visible
+        .iter()
+        .take(page_limit)
+        .map(|r| {
+            let shown = super::history_images::history_image([
+                history_thumbnail_path(root, r),
+                history_png_path(root, r),
+            ]);
+            (*r, shown)
+        })
+        .collect();
+    let pictures: Vec<_> = page.iter().filter_map(|(_, shown)| shown.clone()).collect();
+    let row_at = move |i: usize| -> Element<'a, Message> {
+        let (r, shown): &(&'a readshot_core::CaptureRecord, _) = &page[i];
+        let thumb: Element<'_, Message> = if let Some(handle) = shown.clone() {
             container(
                 image_widget(handle)
                     .width(Length::Fixed(HISTORY_THUMB_W - 2.0))
@@ -1439,13 +1448,18 @@ fn history_split<'a>(
                 ..container::Style::default()
             }
         });
-        list = list.push(
-            mouse_area(row_widget)
-                .on_press(Message::History(HistoryMsg::Select(r.id)))
-                .on_double_click(Message::History(HistoryMsg::OpenInEditor(r.id)))
-                .interaction(readshot_gpui::mouse::Interaction::Pointer),
-        );
-    }
+        mouse_area(row_widget)
+            .on_press(Message::History(HistoryMsg::Select(r.id)))
+            .on_double_click(Message::History(HistoryMsg::OpenInEditor(r.id)))
+            .interaction(readshot_gpui::mouse::Interaction::Pointer)
+            .into()
+    };
+    let count = visible.len().min(page_limit);
+    let mut list = column![rows(count, HISTORY_ROW_H, row_at)
+        .spacing(2.0)
+        .pictures(pictures)]
+    .spacing(2)
+    .padding(SP2);
     // "Show More" pager whenever matches exceed the rendered page.
     let remaining = visible.len().saturating_sub(page_limit);
     if remaining > 0 {
