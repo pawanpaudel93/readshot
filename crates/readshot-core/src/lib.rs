@@ -33,6 +33,7 @@ pub mod png;
 pub mod preferences;
 pub mod redact;
 pub mod render;
+pub mod resample;
 pub mod scroll_stitch;
 pub mod scrub;
 pub mod stamp;

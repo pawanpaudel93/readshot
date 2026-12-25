@@ -3,15 +3,17 @@
 //! boxes and History redactions live in *document pixels*: the composed
 //! image's pixel grid. Pure; no UI.
 
+use std::borrow::Cow;
 use std::sync::Arc;
 
-use image::imageops::{self, FilterType};
 use image::RgbaImage;
 
 use crate::annotation::{Annotation, LinePath};
 use crate::geom::{PointLike, RectLike};
 use crate::line_geom::{bend_for_control, curve_control};
+use crate::par::for_row_bands;
 use crate::render::text_bounds;
+use crate::resample::resize_triangle;
 use crate::text_lines::{TextDocument, TextLine, WordRect};
 
 pub type PartId = u64;
@@ -522,30 +524,49 @@ impl DocGeometry {
         }
         self.validate()?;
         let l = self.layout();
-        let mut img = RgbaImage::new(l.width.max(1), l.height.max(1));
-        for pl in &l.placements {
-            if let Some(part) = self.parts.iter().find(|p| p.id == pl.id) {
-                imageops::replace(&mut img, &*part.image, i64::from(pl.x), i64::from(pl.y));
+        let mut img = match self.parts.as_slice() {
+            // A single part is the whole layout.
+            [part] if part.image.width() > 0 && part.image.height() > 0 => {
+                Cow::Borrowed(&*part.image)
             }
-        }
-        let t = self.transform.sanitized();
-        let mut img = match t.quarter_turns {
-            1 => imageops::rotate90(&img),
-            2 => imageops::rotate180(&img),
-            3 => imageops::rotate270(&img),
-            _ => img,
+            _ => Cow::Owned(self.lay_out(&l)),
         };
-        if t.flip_h {
-            imageops::flip_horizontal_in_place(&mut img);
-        }
-        if t.flip_v {
-            imageops::flip_vertical_in_place(&mut img);
+        let t = self.transform.sanitized();
+        if t.quarter_turns != 0 || t.flip_h || t.flip_v {
+            img = Cow::Owned(orient(&img, &t));
         }
         let (ow, oh) = t.scaled_size(img.width(), img.height());
         if (ow, oh) != img.dimensions() {
-            img = imageops::resize(&img, ow, oh, FilterType::Triangle);
+            img = Cow::Owned(resize_triangle(&img, ow, oh));
         }
-        Ok(Arc::new(img))
+        Ok(Arc::new(img.into_owned()))
+    }
+
+    /// The parts placed on one canvas, before the transform. The gap and
+    /// what alignment leaves free stay transparent.
+    fn lay_out(&self, l: &Layout) -> RgbaImage {
+        let mut img = RgbaImage::new(l.width.max(1), l.height.max(1));
+        let stride = img.width() as usize * 4;
+        for pl in &l.placements {
+            let Some(part) = self.parts.iter().find(|p| p.id == pl.id) else {
+                continue;
+            };
+            let (x, row_bytes) = (pl.x as usize * 4, pl.width as usize * 4);
+            if row_bytes == 0 || pl.height == 0 {
+                continue;
+            }
+            let src = part.image.as_raw();
+            let rows = pl.y as usize * stride..(pl.y + pl.height) as usize * stride;
+            let pixels = pl.width as usize * pl.height as usize;
+            let canvas: &mut [u8] = &mut img;
+            for_row_bands(&mut canvas[rows], stride, pixels, |first, band| {
+                let src = src[first * row_bytes..].chunks_exact(row_bytes);
+                for (dst, src) in band.chunks_exact_mut(stride).zip(src) {
+                    dst[x..x + row_bytes].copy_from_slice(src);
+                }
+            });
+        }
+        img
     }
 
     /// Whether the document can be rendered. The output size is what is
@@ -736,6 +757,63 @@ impl DocGeometry {
             baked_from: Some(baked_from_id(self.fingerprint().as_deref())),
         })
     }
+}
+
+/// `img` turned and flipped by `t` (its scale is not applied), in one
+/// pass.
+fn orient(img: &RgbaImage, t: &Transform) -> RgbaImage {
+    // Pixels copied as one square, so a quarter turn (which reads a column
+    // for every row it writes) stays within the cache.
+    const TILE: usize = 32;
+    let (w, h) = (img.width() as usize, img.height() as usize);
+    let sideways = t.is_sideways();
+    let (out_w, out_h) = if sideways {
+        (img.height(), img.width())
+    } else {
+        img.dimensions()
+    };
+    // Which way the source is read along each output axis.
+    let back_x = t.flip_h != matches!(t.quarter_turns, 1 | 2);
+    let back_y = t.flip_v != matches!(t.quarter_turns, 2 | 3);
+    let src = img.as_raw().as_chunks::<4>().0;
+    let mut out = RgbaImage::new(out_w, out_h);
+    let row = out_w as usize;
+    for_row_bands(&mut out, row * 4, w * h, |first, band| {
+        let band = band.as_chunks_mut::<4>().0;
+        let from_y = |y: usize| {
+            if back_y {
+                out_h as usize - 1 - (first + y)
+            } else {
+                first + y
+            }
+        };
+        if !sideways {
+            for (y, dst) in band.chunks_exact_mut(row).enumerate() {
+                let src = &src[from_y(y) * w..][..w];
+                if back_x {
+                    for (d, s) in dst.iter_mut().zip(src.iter().rev()) {
+                        *d = *s;
+                    }
+                } else {
+                    dst.copy_from_slice(src);
+                }
+            }
+            return;
+        }
+        for (i, tiles) in band.chunks_mut(row * TILE).enumerate() {
+            for x0 in (0..row).step_by(TILE) {
+                let x1 = (x0 + TILE).min(row);
+                for (y, dst) in tiles.chunks_exact_mut(row).enumerate() {
+                    let sx = from_y(i * TILE + y);
+                    for (x, d) in (x0..x1).zip(&mut dst[x0..x1]) {
+                        let sy = if back_x { h - 1 - x } else { x };
+                        *d = src[sy * w + sx];
+                    }
+                }
+            }
+        }
+    });
+    out
 }
 
 /// The `baked_from` of a bake of the frame with fingerprint `prior`
@@ -2035,5 +2113,56 @@ mod tests {
             ..Affine::IDENTITY
         };
         assert_eq!(map_annotation(&ann, &bad), ann);
+    }
+
+    /// `compose` against its definition, one `image` crate step at a time.
+    #[test]
+    fn compose_matches_the_steps_taken_one_by_one() {
+        use crate::test_images::{noise, Rng};
+        use image::imageops;
+        let mut rng = Rng::new(21);
+        for case in 0..160u32 {
+            // Now and then large enough for several threads.
+            let max = if case % 40 == 0 { 1300 } else { 80 };
+            let mut doc = DocGeometry::original(Arc::new(noise(&mut rng, max)));
+            for id in 1..=PartId::from(rng.range(0, 2)) {
+                doc = doc.with_part(Part {
+                    id,
+                    image: Arc::new(noise(&mut rng, max)),
+                    join: Join::ALL[rng.range(0, 1) as usize],
+                });
+            }
+            doc = doc.with_layout(rng.range(0, 9), Align::ALL[rng.range(0, 2) as usize]);
+            let scales = [1.0, 1.0, 0.4, 0.9, 1.7];
+            doc.transform = Transform {
+                quarter_turns: (case % 4) as u8,
+                flip_h: case & 4 != 0,
+                flip_v: case & 8 != 0,
+                scale_x: scales[rng.range(0, 4) as usize],
+                scale_y: scales[rng.range(0, 4) as usize],
+            };
+
+            let l = doc.layout();
+            let mut img = RgbaImage::new(l.width, l.height);
+            for (part, at) in doc.parts.iter().zip(&l.placements) {
+                imageops::replace(&mut img, &*part.image, at.x.into(), at.y.into());
+            }
+            for _ in 0..doc.transform.quarter_turns {
+                img = imageops::rotate90(&img);
+            }
+            if doc.transform.flip_h {
+                img = imageops::flip_horizontal(&img);
+            }
+            if doc.transform.flip_v {
+                img = imageops::flip_vertical(&img);
+            }
+            let (w, h) = doc.transform.scaled_size(img.width(), img.height());
+            let expected = imageops::resize(&img, w, h, imageops::FilterType::Triangle);
+            assert!(
+                *doc.compose() == expected,
+                "case {case}: {:?}",
+                doc.transform
+            );
+        }
     }
 }
