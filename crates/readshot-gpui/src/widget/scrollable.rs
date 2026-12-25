@@ -105,6 +105,8 @@ struct Position {
     range: Size,
     anchor_end: bool,
     dragging: Option<Drag>,
+    /// The offset the app was last told of.
+    told: Option<Point>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -126,6 +128,12 @@ impl Position {
                 y
             },
         )
+    }
+
+    /// Whether the app has yet to hear of the offset. Nothing to scroll
+    /// is no news.
+    fn has_news(&self) -> bool {
+        (self.range.width > 0.0 || self.range.height > 0.0) && self.told != Some(self.offset())
     }
 
     /// Returns whether it moved.
@@ -287,7 +295,8 @@ impl<M> Scrollable<'_, M> {
         self
     }
 
-    /// Called when the user scrolls, not when the layout moves things.
+    /// Called when the offset changes, by the user or because the content
+    /// or the room for it did.
     pub fn on_scroll(mut self, f: impl Fn(Viewport) -> M + 'static) -> Self {
         self.on_scroll = Some(Rc::new(f));
         self
@@ -379,10 +388,14 @@ impl<M: 'static> Widget<M> for Scrollable<'_, M> {
                 window.refresh();
                 if let Some(f) = &on_scroll {
                     let offset = state.borrow().offset();
+                    state.borrow_mut().told = Some(offset);
                     sender.send(f(Viewport { offset }), app);
                 }
             })
         };
+        if self.on_scroll.is_some() && state.borrow().has_news() {
+            notify(cx.window, cx.app);
+        }
 
         {
             let (ui, state, notify) = (Rc::clone(cx.ui), state.clone(), notify.clone());
@@ -534,6 +547,21 @@ mod tests {
             anchor_end,
             ..Position::default()
         }
+    }
+
+    #[test]
+    fn a_place_moved_by_the_layout_is_news_and_told_once() {
+        let mut p = position(100.0, false);
+        p.set(Point::new(0.0, 90.0));
+        p.told = Some(p.offset());
+        assert!(!p.has_news());
+        // More room, less to scroll.
+        p.range.height = 40.0;
+        assert!(p.has_news());
+        p.told = Some(p.offset());
+        assert!(!p.has_news());
+        p.range.height = 0.0;
+        assert!(!p.has_news(), "nothing to scroll");
     }
 
     #[test]

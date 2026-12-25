@@ -5467,6 +5467,7 @@ dependencies = [
 name = "readshot-gpui"
 version = "0.9.0"
 dependencies = [
+ "ashpd 0.13.13",
  "bytes",
  "futures",
  "gpui",

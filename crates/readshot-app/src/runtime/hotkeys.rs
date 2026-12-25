@@ -187,6 +187,12 @@ fn pretty_key_label(code: Code) -> &'static str {
 }
 
 pub(crate) fn register_default_hotkey(prefs: &Preferences) -> Option<HotkeyRegistration> {
+    // The hotkey library speaks X11 only, and crashes without it.
+    #[cfg(target_os = "linux")]
+    if !readshot_gpui::system::has_x11() {
+        tracing::warn!(target: readshot_core::log::cat::HOTKEY, "no X11 display: global shortcuts are off");
+        return None;
+    }
     let manager = match GlobalHotKeyManager::new() {
         Ok(m) => m,
         Err(e) => {

@@ -20,6 +20,8 @@ pub mod keyboard;
 mod layout;
 pub mod mouse;
 mod native;
+#[cfg(target_os = "linux")]
+mod portal;
 mod subscription;
 mod task;
 pub mod theme;
@@ -49,6 +51,13 @@ pub mod system {
     use crate::subscription::{listen, HostEvent, Subscription};
     use crate::task::{ask, Task};
     use crate::theme::Mode;
+
+    /// Whether an X11 display answers: also in a Wayland session, where one
+    /// is optional.
+    #[cfg(target_os = "linux")]
+    pub fn has_x11() -> bool {
+        x11rb::connect(None).is_ok()
+    }
 
     pub fn theme() -> Task<Mode> {
         ask(HostRequest::SystemTheme)

@@ -367,12 +367,12 @@ Over-masking is acceptable, under-masking never:
 ## Things to avoid
 
 * `unsafe` anywhere but platform FFI: the per-OS backends of
-  `readshot-capture` and `readshot-ocr`, and the native window calls in
+  `readshot-capture` and `readshot-ocr`, the native window calls in
   `readshot-gpui/src/native/`, and the macOS glue in
   `readshot-app` (`app_events`, `url_events`, `updater`, `uninstall`,
   `emoji_macos`, `runtime::platform`, `runtime::window_settings`). Every
   unsafe block carries a `// SAFETY:` comment saying why it is sound;
-  those three crates (and the `readshot` binary) deny
+  those four crates (and the `readshot` binary) deny
   `clippy::undocumented_unsafe_blocks`. `readshot-core`, `readshot-ui`
   and `readshot-mcp` `forbid(unsafe_code)`.
 * Re-introducing `anyhow` as a public type.

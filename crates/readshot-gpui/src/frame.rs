@@ -148,13 +148,16 @@ impl Root {
         })
         .detach();
         cx.observe_window_activation(window, |root, window, cx| {
-            let event = if window.is_window_active() {
-                window::Event::Focused
+            // Nobody reports what is let go of or held in between.
+            let (event, held) = if window.is_window_active() {
+                (window::Event::Focused, window.modifiers().into())
             } else {
-                // The window won't hear of its release.
                 root.ui.held_key.take();
-                window::Event::Unfocused
+                (window::Event::Unfocused, Modifiers::default())
             };
+            let held = Event::Keyboard(keyboard::Event::ModifiersChanged(held));
+            let held = HostEvent::Input(held, Status::Ignored, root.id);
+            root.host.emit(&held, cx);
             root.emit(event, cx);
             window.refresh();
         })
@@ -518,8 +521,10 @@ impl Frame {
             let types = !(modifiers.command() || modifiers.control() || modifiers.logo())
                 || e.prefer_character_input;
             // GPUI does not tell a held key's repeats from new presses on
-            // X11.
-            let again = ui.held_key.replace(Some(key.clone())).as_ref() == Some(&key);
+            // X11. Elsewhere it does, and macOS never reports the release
+            // of a key let go of while ⌘ is down.
+            let again = cfg!(target_os = "linux")
+                && ui.held_key.replace(Some(key.clone())).as_ref() == Some(&key);
             let event = keyboard::Event::KeyPressed {
                 key,
                 modifiers,

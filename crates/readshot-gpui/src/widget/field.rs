@@ -158,18 +158,29 @@ impl Buffer {
             .unwrap_or(self.text.len())
     }
 
+    /// Where the word before `i` starts. Punctuation counts as words, and
+    /// a line break is only crossed from the start of a line.
     fn word_before(&self, i: usize) -> usize {
-        self.text[..i]
-            .unicode_word_indices()
-            .next_back()
-            .map_or(0, |(at, _)| at)
+        let line = self.line_at(i);
+        if i == line.start {
+            return self.before(i);
+        }
+        self.text[line.start..i]
+            .split_word_bound_indices()
+            .rfind(|(_, w)| !w.trim().is_empty())
+            .map_or(line.start, |(at, _)| line.start + at)
     }
 
+    /// Where the word after `i` ends, by the same rules.
     fn word_after(&self, i: usize) -> usize {
-        self.text[i..]
-            .unicode_word_indices()
-            .next()
-            .map_or(self.text.len(), |(at, w)| i + at + w.len())
+        let line = self.line_at(i);
+        if i == line.end {
+            return self.after(i);
+        }
+        self.text[i..line.end]
+            .split_word_bound_indices()
+            .find(|(_, w)| !w.trim().is_empty())
+            .map_or(line.end, |(at, w)| i + at + w.len())
     }
 
     /// The word at a click on the character at `i`. Past the end of a line
@@ -256,7 +267,8 @@ pub(crate) struct FieldState {
     moved: Instant,
     /// Draws the window again when the caret blinks.
     blink: Option<gpui::Task<()>>,
-    /// How far a one-line field is scrolled.
+    /// How far it is scrolled to show the caret: a one-line field
+    /// sideways, the other kind down.
     scroll: f32,
 }
 
@@ -612,6 +624,11 @@ impl Field {
         cx: &mut PaintCx<M>,
     ) {
         let focused = act.is_some() && cx.ui.focused.get() == Some(self.key);
+        if !focused {
+            // Windows gives a composition up without a word when the focus
+            // goes; the app never got its text.
+            self.state.borrow_mut().preedit = None;
+        }
         let inner = Rectangle::new(
             Point::new(bounds.x + self.padding.left, bounds.y + self.padding.top),
             Size::new(
@@ -631,20 +648,24 @@ impl Field {
             origin: inner.position(),
         };
 
-        if !self.multiline {
-            // Keeps the caret in view.
+        {
             let mut s = self.state.borrow_mut();
-            let caret = lines.position(s.shown_caret()).x - inner.x;
-            let most = (content.width + 2.0 - inner.width).max(0.0);
+            let caret = lines.position(s.shown_caret());
+            let (caret, size, content, room) = if self.multiline {
+                (caret.y - inner.y, line_height, content.height, inner.height)
+            } else {
+                (caret.x - inner.x, 2.0, content.width + 2.0, inner.width)
+            };
             s.scroll = if focused && !empty {
-                s.scroll
-                    .max(caret + 2.0 - inner.width)
-                    .min(caret)
-                    .clamp(0.0, most)
+                scrolled_to(s.scroll, caret, size, content, room)
             } else {
                 0.0
             };
-            lines.origin.x -= s.scroll;
+            if self.multiline {
+                lines.origin.y -= s.scroll;
+            } else {
+                lines.origin.x -= s.scroll;
+            }
         }
 
         let (selection, caret) = {
@@ -940,6 +961,14 @@ fn clean(text: &str, multiline: bool) -> String {
         .collect()
 }
 
+/// How far to scroll from `now` so that something `size` long at `at` in
+/// `content` shows in a `room` this long, moving no more than it takes.
+fn scrolled_to(now: f32, at: f32, size: f32, content: f32, room: f32) -> f32 {
+    now.max(at + size - room)
+        .min(at)
+        .clamp(0.0, (content - room).max(0.0))
+}
+
 fn fill(window: &mut Window, b: Rectangle, color: Color) {
     paint_box(
         window,
@@ -1145,6 +1174,33 @@ mod tests {
         assert_eq!(b.target(Motion::Right, true), Some(4));
         assert_eq!(b.target(Motion::WordRight, false), Some(7));
         assert_eq!(at("one two", 7, 7).target(Motion::WordLeft, false), Some(4));
+    }
+
+    #[test]
+    fn word_motions_stop_at_punctuation_and_line_ends() {
+        let left = |t: &str| at(t, t.len(), t.len()).target(Motion::WordLeft, false);
+        let right = |t: &str, i| at(t, i, i).target(Motion::WordRight, false);
+        assert_eq!(left("shot {date}"), Some(10));
+        assert_eq!(left("error ?  "), Some(6));
+        assert_eq!(left("Step 1\n- "), Some(7));
+        assert_eq!(left("Step 1\n   "), Some(7), "not into the line before");
+        assert_eq!(left("Step 1\n"), Some(6));
+        assert_eq!(right("one\n- two", 0), Some(3));
+        assert_eq!(right("one\n- two", 3), Some(4));
+        assert_eq!(right("one\n- two", 4), Some(5));
+        assert_eq!(right("a  \nb", 1), Some(3));
+    }
+
+    #[test]
+    fn a_full_field_scrolls_just_enough_to_show_the_caret() {
+        // Three lines of 17 in a room for one and a bit.
+        assert_eq!(scrolled_to(0.0, 0.0, 17.0, 51.0, 22.0), 0.0);
+        assert_eq!(scrolled_to(0.0, 34.0, 17.0, 51.0, 22.0), 29.0);
+        assert_eq!(scrolled_to(29.0, 17.0, 17.0, 51.0, 22.0), 17.0);
+        // Text that fits stays put, and a room shorter than the line
+        // shows its top.
+        assert_eq!(scrolled_to(9.0, 17.0, 17.0, 34.0, 60.0), 0.0);
+        assert_eq!(scrolled_to(0.0, 17.0, 17.0, 51.0, 10.0), 17.0);
     }
 
     #[test]

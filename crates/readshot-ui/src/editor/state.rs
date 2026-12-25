@@ -115,8 +115,8 @@ pub struct EditorState {
 }
 
 /// A flattened image, held once for both the display and an output: its
-/// pixels live in a GUI image handle (shared, reference counted), so
-/// showing it copies nothing and it is read back without a render.
+/// pixels live in a GUI image handle (shared, reference counted), so it is
+/// read back without a render.
 #[derive(Clone, Debug)]
 pub struct Flattened {
     handle: readshot_gpui::widget::image::Handle,

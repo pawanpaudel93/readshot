@@ -20,10 +20,10 @@ pub(crate) fn point(p: Point) -> gpui::Point<Pixels> {
 }
 
 /// Notches of a wheel. Linux and Windows count a notch as the lines of
-/// text it should move, three unless the user says otherwise.
+/// text it should move.
 pub(crate) fn notches(lines: gpui::Point<f32>) -> Point {
-    let per_notch = if cfg!(target_os = "macos") { 1.0 } else { 3.0 };
-    Point::new(lines.x / per_notch, lines.y / per_notch)
+    let per_notch = crate::native::lines_per_notch();
+    Point::new(lines.x / per_notch.x, lines.y / per_notch.y)
 }
 
 pub(crate) fn from_point(p: gpui::Point<Pixels>) -> Point {
@@ -45,12 +45,16 @@ pub(crate) fn bounds(r: Rectangle) -> Bounds<Pixels> {
     }
 }
 
-pub(crate) fn corners(r: Radius) -> gpui::Corners<Pixels> {
+/// The corners of a box of this size. GPUI draws nothing, or a pointed
+/// shape, for a radius over half a side.
+pub(crate) fn corners(r: Radius, of: geo::Size) -> gpui::Corners<Pixels> {
+    let most = (of.width.min(of.height) / 2.0).max(0.0);
+    let fit = |r: f32| px(r.min(most));
     gpui::Corners {
-        top_left: px(r.top_left),
-        top_right: px(r.top_right),
-        bottom_right: px(r.bottom_right),
-        bottom_left: px(r.bottom_left),
+        top_left: fit(r.top_left),
+        top_right: fit(r.top_right),
+        bottom_right: fit(r.bottom_right),
+        bottom_left: fit(r.bottom_left),
     }
 }
 
@@ -65,17 +69,8 @@ pub(crate) fn background(b: Background) -> gpui::Background {
     }
 }
 
-/// The platform's monospace font.
-const MONOSPACE: &str = if cfg!(target_os = "macos") {
-    "Menlo"
-} else if cfg!(target_os = "windows") {
-    "Consolas"
-} else {
-    "DejaVu Sans Mono"
-};
-
 /// The usual interface fonts of Linux desktops, best first.
-const LINUX_SANS: [&str; 9] = [
+const LINUX_SANS: [&str; 14] = [
     "Adwaita Sans",
     "Cantarell",
     "Ubuntu Sans",
@@ -85,29 +80,51 @@ const LINUX_SANS: [&str; 9] = [
     "DejaVu Sans",
     "Liberation Sans",
     "Arial",
+    "Open Sans",
+    "Roboto",
+    "Fira Sans",
+    "Nimbus Sans",
+    "FreeSans",
 ];
 
-static SANS: std::sync::OnceLock<&str> = std::sync::OnceLock::new();
+const LINUX_MONOSPACE: [&str; 3] = ["DejaVu Sans Mono", "Noto Sans Mono", "Liberation Mono"];
 
-/// Picks the font of text that names none, out of the `installed` ones.
-/// GPUI has a fallback of its own on Linux, but it loses the weight:
-/// bold text would come out regular.
-pub(crate) fn choose_sans(installed: &[String]) {
+/// The fonts of text that names none.
+struct Defaults {
+    sans: &'static str,
+    monospace: &'static str,
+}
+
+static DEFAULTS: std::sync::OnceLock<Defaults> = std::sync::OnceLock::new();
+
+/// Picks the fonts of text that names none, out of the `installed` ones.
+/// GPUI has fallbacks of its own on Linux, but they lose the weight (bold
+/// text would come out regular), and it panics when none is installed.
+/// `own` is a font the app brings along.
+pub(crate) fn choose_fonts(installed: &[String], own: Option<&'static str>) {
     if cfg!(target_os = "linux") {
-        if let Some(f) = LINUX_SANS
-            .into_iter()
-            .find(|f| installed.iter().any(|i| i == f))
-        {
-            // Set by the first app of the process.
-            let _ = SANS.set(f);
-        }
+        // Set by the first app of the process.
+        let _ = DEFAULTS.set(Defaults {
+            sans: choose(&LINUX_SANS, installed, own),
+            monospace: choose(&LINUX_MONOSPACE, installed, own),
+        });
     }
+}
+
+/// The first `usual` font there is, else the app's own. Not just any
+/// other: GPUI refuses those without Latin letters.
+fn choose(usual: &[&'static str], installed: &[String], own: Option<&'static str>) -> &'static str {
+    let there = |f: &&&str| installed.iter().any(|i| i == **f);
+    let found = usual.iter().find(there).copied();
+    found.or(own).unwrap_or(".SystemUIFont")
 }
 
 pub(crate) fn font(f: Font) -> gpui::Font {
     let family = match f.family {
-        font::Family::SansSerif => SANS.get().copied().unwrap_or(".SystemUIFont"),
-        font::Family::Monospace => MONOSPACE,
+        font::Family::SansSerif => DEFAULTS.get().map_or(".SystemUIFont", |d| d.sans),
+        font::Family::Monospace if cfg!(target_os = "macos") => "Menlo",
+        font::Family::Monospace if cfg!(target_os = "windows") => "Consolas",
+        font::Family::Monospace => DEFAULTS.get().map_or(LINUX_MONOSPACE[0], |d| d.monospace),
         font::Family::Name(n) => n,
     };
     gpui::Font {
@@ -151,5 +168,28 @@ pub(crate) fn button(b: gpui::MouseButton) -> mouse::Button {
         B::Middle => mouse::Button::Middle,
         B::Navigate(N::Back) => mouse::Button::Back,
         B::Navigate(N::Forward) => mouse::Button::Forward,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_corner_takes_half_the_shorter_side_at_most() {
+        let pill = corners(Radius::from(999.0), geo::Size::new(180.0, 32.0));
+        assert_eq!(pill, gpui::Corners::all(px(16.0)));
+        let card = corners(Radius::from(8.0), geo::Size::new(180.0, 32.0));
+        assert_eq!(card, gpui::Corners::all(px(8.0)));
+    }
+
+    #[test]
+    fn without_a_usual_font_the_apps_own_does() {
+        let pick = |f: &[&str]| {
+            let installed: Vec<_> = f.iter().map(|f| (*f).to_owned()).collect();
+            choose(&LINUX_SANS, &installed, Some("Own"))
+        };
+        assert_eq!(pick(&["Arial", "Droid Sans Fallback", "Inter"]), "Inter");
+        assert_eq!(pick(&["Droid Sans Fallback"]), "Own");
     }
 }

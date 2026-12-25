@@ -21,7 +21,8 @@ mod system;
 #[cfg(target_os = "windows")]
 pub(crate) use system::drag;
 pub(crate) use system::{
-    move_to, opened, pass_clicks_through, pointer, position, set_visible, unshifted,
+    lines_per_notch, move_to, opened, pass_clicks_through, pointer, position, set_visible,
+    unshifted,
 };
 
 /// A window as the system knows it, taken from a live GPUI window and
@@ -61,6 +62,8 @@ pub(crate) fn options(s: &Settings, title: String, app: &App) -> gpui::WindowOpt
                 && s.platform_specific.content_under_title_bar,
             traffic_light_position: None,
         }),
+        // Else AppKit drags the window too, from under a text field there.
+        app_owns_titlebar_drag: s.platform_specific.content_under_title_bar,
         focus: true,
         // macOS shows it once it is where and what it should be.
         show: !cfg!(target_os = "macos"),

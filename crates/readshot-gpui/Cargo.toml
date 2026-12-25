@@ -22,6 +22,8 @@ tracing = { workspace = true }
 unicode-segmentation = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# Already built for GPUI, with the same features.
+ashpd = { version = "0.13", default-features = false, features = ["async-io", "settings"] }
 x11rb = { version = "0.13", features = ["shape"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

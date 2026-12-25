@@ -10,6 +10,11 @@ use super::Handle;
 use crate::geometry::Point;
 use crate::window::{Level, Position, Settings};
 
+/// macOS counts in notches.
+pub(crate) fn lines_per_notch() -> Point {
+    Point::new(1.0, 1.0)
+}
+
 pub(super) fn kind(_: &Settings) -> gpui::WindowKind {
     // `opened` sets the level: GPUI's pop-ups show on every Space and
     // above the menus.

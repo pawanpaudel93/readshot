@@ -47,6 +47,10 @@ pub(crate) enum HostRequest {
 pub enum Error {
     #[error("the task runtime could not start: {0}")]
     Runtime(#[from] std::io::Error),
+    #[error("no display to draw on: neither WAYLAND_DISPLAY nor DISPLAY is set")]
+    NoDisplay,
+    #[error("no window could be opened: {0}")]
+    Window(String),
     #[error("a font could not be loaded: {0}")]
     Font(String),
 }
@@ -112,6 +116,16 @@ struct Shell<S, M> {
     listeners: RefCell<Vec<Listener<M>>>,
     pictures: Rc<widget::image::Pictures>,
     system_theme: Cell<theme::Mode>,
+    opened_any: Cell<bool>,
+    outcome: Rc<Outcome<S, M>>,
+}
+
+/// What is left of the app once it has quit.
+struct Outcome<S, M> {
+    failure: RefCell<Option<Error>>,
+    /// Kept so that the state is dropped, and with it the tray icon:
+    /// GPUI doesn't let go of what its callbacks hold.
+    shell: RefCell<Option<Rc<Shell<S, M>>>>,
 }
 
 /// What windows tell the shell, whatever the app's types are.
@@ -139,9 +153,18 @@ impl<S: 'static, M: Send + 'static> Host for Rc<Shell<S, M>> {
     }
 
     fn system_theme_changed(&self, app: &mut App) {
-        let mode = system_theme(app);
+        // GPUI's answer there is Light before the desktop has said
+        // anything, and when it has no preference. See `portal`.
+        if !cfg!(target_os = "linux") {
+            self.set_system_theme(system_theme(app), app);
+        }
+    }
+}
+
+impl<S: 'static, M: Send + 'static> Shell<S, M> {
+    fn set_system_theme(self: &Rc<Self>, mode: theme::Mode, app: &mut App) {
         if self.system_theme.replace(mode) != mode {
-            self.emit(&HostEvent::ThemeChanged(mode), app);
+            Host::emit(self, &HostEvent::ThemeChanged(mode), app);
         }
     }
 }
@@ -380,7 +403,8 @@ impl<S: 'static, M: Send + 'static> Shell<S, M> {
                 cx.update(|app| app.refresh_windows());
             }
             HostRequest::SystemTheme(tx) => {
-                let _ = tx.send(cx.update(|app| system_theme(app)));
+                cx.update(|app| Host::system_theme_changed(self, app));
+                let _ = tx.send(self.system_theme.get());
             }
             HostRequest::Exit => cx.update(|app| app.quit()),
         }
@@ -410,9 +434,18 @@ impl<S: 'static, M: Send + 'static> Shell<S, M> {
             Ok(h) => h,
             Err(e) => {
                 tracing::error!("a window could not be opened: {e:#}");
+                if self.opened_any.get() {
+                    cx.update(|app| self.emit(&HostEvent::Closed(id), app));
+                } else {
+                    // No graphics to draw with, so the next one won't
+                    // open either.
+                    *self.outcome.failure.borrow_mut() = Some(Error::Window(format!("{e:#}")));
+                    cx.update(|app| app.quit());
+                }
                 return false;
             }
         };
+        self.opened_any.set(true);
         self.windows
             .borrow_mut()
             .insert(id, Open { handle, ui, title });
@@ -452,12 +485,16 @@ impl<S: 'static, M: Send + 'static> Shell<S, M> {
     }
 }
 
+/// How long jobs still running get to finish once the app has quit.
+const LAST_JOBS: std::time::Duration = std::time::Duration::from_secs(30);
+
 /// An app put together by [`daemon`].
 pub struct Daemon<S, M> {
     start: Box<dyn FnOnce() -> (S, Task<M>)>,
     logic: Logic<S, M>,
-    fonts: Vec<Cow<'static, [u8]>>,
+    fonts: Vec<(&'static str, Cow<'static, [u8]>)>,
     on_exit: Option<Box<dyn FnOnce()>>,
+    on_open_url: Option<Box<dyn Fn(&str)>>,
 }
 
 /// An app that runs until told to [`exit`], with or without windows.
@@ -478,6 +515,7 @@ pub fn daemon<S: 'static, M: Send + 'static>(
         },
         fonts: Vec::new(),
         on_exit: None,
+        on_open_url: None,
     }
 }
 
@@ -502,9 +540,10 @@ impl<S: 'static, M: Send + 'static> Daemon<S, M> {
         self
     }
 
-    /// Makes a font file's families available by name.
-    pub fn font(mut self, bytes: &'static [u8]) -> Self {
-        self.fonts.push(Cow::Borrowed(bytes));
+    /// Makes the font `family` available from its file. The first one also
+    /// stands in for system fonts that are missing.
+    pub fn font(mut self, family: &'static str, file: &'static [u8]) -> Self {
+        self.fonts.push((family, Cow::Borrowed(file)));
         self
     }
 
@@ -515,40 +554,69 @@ impl<S: 'static, M: Send + 'static> Daemon<S, M> {
         self
     }
 
+    /// Takes the links macOS starts the app with. They come before the app's
+    /// `start` runs.
+    pub fn on_open_url(mut self, f: impl Fn(&str) + 'static) -> Self {
+        self.on_open_url = Some(Box::new(f));
+        self
+    }
+
     pub fn run(self) -> Result {
+        #[cfg(target_os = "linux")]
+        if !["WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DISPLAY"]
+            .iter()
+            .any(|v| std::env::var_os(v).is_some_and(|v| !v.is_empty()))
+        {
+            // GPUI would run on without any windows.
+            return Err(Error::NoDisplay);
+        }
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .build()?;
         // The app may spawn on the runtime from its update function too.
         let _inside = runtime.enter();
         let handle = runtime.handle().clone();
-        let failed = Rc::new(RefCell::new(None));
-        let failure = failed.clone();
-        gpui_platform::application().run(move |app| {
-            if let Err(e) = app.text_system().add_fonts(self.fonts) {
-                *failure.borrow_mut() = Some(Error::Font(format!("{e:#}")));
+        let outcome = Rc::new(Outcome {
+            failure: RefCell::default(),
+            shell: RefCell::default(),
+        });
+        let out = outcome.clone();
+        let app = gpui_platform::application();
+        #[cfg(target_os = "macos")]
+        // No Dock icon, not even while it starts.
+        let app = app.with_windowing(gpui::WindowingRequest::Headless);
+        if let Some(f) = self.on_open_url {
+            app.on_open_urls(move |urls| urls.iter().for_each(|url| f(url)));
+        }
+        app.run(move |app| {
+            let own = self.fonts.first().map(|(family, _)| *family);
+            let files = self.fonts.into_iter().map(|(_, file)| file).collect();
+            if let Err(e) = app.text_system().add_fonts(files) {
+                *out.failure.borrow_mut() = Some(Error::Font(format!("{e:#}")));
                 app.quit();
                 return;
             }
-            convert::choose_sans(&app.text_system().all_font_names());
+            convert::choose_fonts(&app.text_system().all_font_names(), own);
             if cfg!(target_os = "linux") {
                 // Subpixel text shows coloured edges on any screen whose
                 // pixels are not laid out red, green, blue.
                 app.set_text_rendering_mode(gpui::TextRenderingMode::Grayscale);
             }
             app.set_quit_mode(gpui::QuitMode::Explicit);
-            app.set_activation_policy(gpui::ActivationPolicy::Accessory);
             app.set_cursor_hide_mode(gpui::CursorHideMode::Never);
             if cfg!(target_os = "macos") {
                 // Else the first window may open behind the app in use.
                 app.activate(true);
             }
-            boot(self.start, self.logic, self.on_exit, handle, app);
+            boot(self.start, self.logic, self.on_exit, handle, out, app);
         });
-        // A blocking job may still run; the process ends without it.
+        if let Some(shell) = outcome.shell.take() {
+            drop(shell.model.take());
+        }
         drop(_inside);
-        runtime.shutdown_background();
-        match failed.take() {
+        // A picture may still be on its way to a file.
+        runtime.shutdown_timeout(LAST_JOBS);
+        match outcome.failure.take() {
             Some(e) => Err(e),
             None => Ok(()),
         }
@@ -560,6 +628,7 @@ fn boot<S: 'static, M: Send + 'static>(
     logic: Logic<S, M>,
     mut on_exit: Option<Box<dyn FnOnce()>>,
     runtime: tokio::runtime::Handle,
+    outcome: Rc<Outcome<S, M>>,
     app: &mut App,
 ) {
     let (tx, mut rx) = mpsc::unbounded();
@@ -573,8 +642,15 @@ fn boot<S: 'static, M: Send + 'static>(
         timers: RefCell::default(),
         listeners: RefCell::default(),
         pictures: Rc::default(),
-        system_theme: Cell::new(system_theme(app)),
+        system_theme: Cell::new(if cfg!(target_os = "linux") {
+            theme::Mode::None
+        } else {
+            system_theme(app)
+        }),
+        opened_any: Cell::new(false),
+        outcome: outcome.clone(),
     });
+    *outcome.shell.borrow_mut() = Some(shell.clone());
     let (state, first) = start();
     *shell.model.borrow_mut() = Some(Rc::new(Model {
         state,
@@ -608,6 +684,17 @@ fn boot<S: 'static, M: Send + 'static>(
             // Fails only when the app is already on its way out.
             let _ = actions.unbounded_send(Action::Host(HostRequest::Exit));
         });
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let shell = shell.clone();
+        app.spawn(async move |cx: &mut AsyncApp| {
+            let tell = |mode| cx.update(|app| shell.set_system_theme(mode, app));
+            if let Err(e) = crate::portal::watch_color_scheme(tell).await {
+                tracing::debug!("the desktop does not tell its color scheme: {e}");
+            }
+        })
+        .detach();
     }
     shell.run(first);
     shell.sync(app);

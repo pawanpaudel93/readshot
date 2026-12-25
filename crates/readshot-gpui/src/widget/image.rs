@@ -113,6 +113,35 @@ enum Source {
     File,
 }
 
+/// Writes the RGBA row each `line` gives as BGRA. The app shows a new
+/// picture after every edit, so a big one is shared out over the cores:
+/// the UI waits for this.
+fn fill_rows<'p>(bgra: &mut [u8], row: usize, line: impl Fn(usize) -> &'p [u8] + Sync) {
+    const WORTH_A_THREAD: usize = 4 << 20;
+    let cores = std::thread::available_parallelism().map_or(1, usize::from);
+    let threads = (bgra.len() / WORTH_A_THREAD).clamp(1, cores);
+    let rows = (bgra.len() / row).div_ceil(threads);
+    let fill = |first: usize, part: &mut [u8]| {
+        for (n, to) in part.chunks_exact_mut(row).enumerate() {
+            let from = line(first + n).as_chunks::<4>().0;
+            for (to, [r, g, b, a]) in to.as_chunks_mut::<4>().0.iter_mut().zip(from) {
+                *to = [*b, *g, *r, *a];
+            }
+        }
+    };
+    std::thread::scope(|s| {
+        let mut parts = bgra.chunks_mut(rows * row).enumerate();
+        let own = parts.next();
+        for (n, part) in parts {
+            let fill = &fill;
+            s.spawn(move || fill(n * rows, part));
+        }
+        if let Some((_, part)) = own {
+            fill(0, part);
+        }
+    });
+}
+
 impl Picture {
     fn from_rgba(width: u32, height: u32, pixels: &[u8]) -> Option<Self> {
         let row = width as usize * 4;
@@ -123,14 +152,11 @@ impl Picture {
         for y in (0..height).step_by(TILE as usize) {
             for x in (0..width).step_by(TILE as usize) {
                 let (w, h) = (TILE.min(width - x), TILE.min(height - y));
-                let mut bgra = Vec::with_capacity(w as usize * h as usize * 4);
-                for line in y..y + h {
-                    let start = line as usize * row + x as usize * 4;
-                    bgra.extend_from_slice(&pixels[start..start + w as usize * 4]);
-                }
-                for px in bgra.as_chunks_mut::<4>().0 {
-                    px.swap(0, 2);
-                }
+                let mut bgra = vec![0; w as usize * h as usize * 4];
+                fill_rows(&mut bgra, w as usize * 4, |line| {
+                    let start = (y as usize + line) * row + x as usize * 4;
+                    &pixels[start..start + w as usize * 4]
+                });
                 let buffer = image::RgbaImage::from_raw(w, h, bgra)?;
                 tiles.push((
                     Rectangle {
@@ -375,8 +401,15 @@ impl Image {
     }
 }
 
-fn is_actual_size(shown: f32, pixels: i32) -> bool {
-    (shown - pixels as f32).abs() < 0.5
+/// How far to move a picture so that its pixels line up with the
+/// screen's, when it has one for each: smoothing would blur every one of
+/// them otherwise.
+fn onto_pixels(whole: Rectangle, pixels: i32, scale: f32) -> Vector {
+    if (whole.width * scale - pixels as f32).abs() >= 0.5 {
+        return Vector::new(0.0, 0.0);
+    }
+    let off = |v: f32| (v * scale).round() / scale - v;
+    Vector::new(off(whole.x), off(whole.y))
 }
 
 /// The pieces of a picture, where each goes, and what of them shows.
@@ -391,14 +424,7 @@ impl Placed {
     fn paint(self, window: &mut gpui::Window) {
         let scale = window.scale_factor();
         for (image, whole) in self.pieces {
-            // One picture pixel per screen pixel: lined up with the
-            // screen's, or smoothing would blur every one of them.
-            let shift = if is_actual_size(whole.width * scale, image.size(0).width.0) {
-                let off = |v: f32| (v * scale).round() / scale - v;
-                Vector::new(off(whole.x), off(whole.y))
-            } else {
-                Vector::new(0.0, 0.0)
-            };
+            let shift = onto_pixels(whole, image.size(0).width.0, scale);
             let whole = whole + shift;
             let Some(part) = (self.visible + shift).intersection(&whole) else {
                 continue;
@@ -406,7 +432,7 @@ impl Placed {
             let drawn = window.paint_image(
                 convert::bounds(part),
                 convert::bounds(whole),
-                convert::corners(self.radius),
+                convert::corners(self.radius, whole.size()),
                 image,
                 0,
                 false,
@@ -577,6 +603,45 @@ mod tests {
         );
         // GPUI wants BGRA.
         assert_eq!(&p.tiles[1].1.as_bytes(0).unwrap()[..4], &[3, 2, 1, 4]);
+    }
+
+    #[test]
+    fn a_picture_at_actual_size_lands_on_whole_screen_pixels() {
+        let at = |x, y, width| Rectangle {
+            x,
+            y,
+            width,
+            height: 10.0,
+        };
+        assert_eq!(
+            onto_pixels(at(10.25, 3.5, 100.0), 100, 1.0),
+            Vector::new(-0.25, 0.5)
+        );
+        // 200 picture pixels in 100 points on a screen of twice the
+        // density: 10.25 points is 20.5 of its pixels.
+        assert_eq!(
+            onto_pixels(at(10.25, 3.5, 100.0), 200, 2.0),
+            Vector::new(0.25, 0.0)
+        );
+        assert_eq!(
+            onto_pixels(at(10.25, 3.5, 50.0), 100, 1.0),
+            Vector::new(0.0, 0.0),
+            "a zoomed picture stays where it is"
+        );
+    }
+
+    #[test]
+    fn a_picture_shared_out_over_threads_comes_out_whole() {
+        let (w, h) = (1500, 3001);
+        let pixels: Vec<u8> = (0..w * h).flat_map(|i: u32| i.to_le_bytes()).collect();
+        let p = Picture::from_rgba(w, h, &pixels).expect("valid pixels");
+        let shown = p.tiles[0].1.as_bytes(0).expect("one frame");
+        assert!(shown
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(pixels.as_chunks::<4>().0)
+            .all(|([b, g, r, a], from)| [*r, *g, *b, *a] == *from));
     }
 
     #[test]

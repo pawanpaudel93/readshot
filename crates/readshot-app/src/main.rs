@@ -56,14 +56,22 @@ fn main() -> readshot_gpui::Result {
                     std::process::exit(runtime::cli_interactive_exit_code());
                 }
             };
-            return readshot_gpui::daemon(runtime::start, runtime::update, runtime::view)
+            let ended = readshot_gpui::daemon(runtime::start, runtime::update, runtime::view)
                 .title(runtime::title)
                 .subscription(runtime::subscription)
                 .theme(runtime::theme)
                 .style(runtime::style)
-                .font(readshot_core::render::FONT_DATA)
+                .font(
+                    readshot_core::render::FONT_FAMILY,
+                    readshot_core::render::FONT_DATA,
+                )
                 .on_exit(finish)
                 .run();
+            if let Err(e) = ended {
+                eprintln!("readshot: {e}");
+                std::process::exit(readshot_app::cli::INTERACTIVE_CHILD_FAILED);
+            }
+            return Ok(());
         }
         Ok(None) => {}
         Err(err) => {
@@ -140,7 +148,7 @@ fn main() -> readshot_gpui::Result {
         version = env!("CARGO_PKG_VERSION"),
     );
 
-    readshot_gpui::daemon(runtime::start, runtime::update, runtime::view)
+    let ended = readshot_gpui::daemon(runtime::start, runtime::update, runtime::view)
         .title(runtime::title)
         .subscription(runtime::subscription)
         .theme(runtime::theme)
@@ -153,8 +161,22 @@ fn main() -> readshot_gpui::Result {
         // macOS, Segoe UI on Windows, the platform sans on Linux. The
         // bundled JetBrains Mono is reserved for annotations, code
         // blocks, and measurement badges.
-        .font(readshot_core::render::FONT_DATA)
-        .run()
+        .font(
+            readshot_core::render::FONT_FAMILY,
+            readshot_core::render::FONT_DATA,
+        )
+        // Links that come later go to `url_events`' own handler.
+        .on_open_url(|url| {
+            if let Err(e) = readshot_app::url_events::deliver_url_string(url) {
+                tracing::warn!(target: readshot_core::log::cat::URL, "ignoring a launch URL: {e}");
+            }
+        })
+        .run();
+    if let Err(e) = ended {
+        eprintln!("readshot: {e}");
+        std::process::exit(1);
+    }
+    Ok(())
 }
 
 /// `None` when another copy is running (it was left a request to show

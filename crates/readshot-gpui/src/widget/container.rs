@@ -20,6 +20,32 @@ pub struct Style {
 /// A shadow fades out at the blur radius; GPUI's goes on well past it.
 const REACH: f32 = 0.6;
 
+fn is_opaque(b: Background) -> bool {
+    match b {
+        Background::Color(c) => c.a >= 1.0,
+        Background::Gradient(_) => false,
+    }
+}
+
+/// Everything around a box, in four pieces that don't overlap.
+fn around(b: Rectangle) -> [Rectangle; 4] {
+    const FAR: f32 = 1000.0;
+    let piece = |x, y, width, height| Rectangle {
+        x,
+        y,
+        width,
+        height,
+    };
+    let (right, bottom) = (b.x + b.width, b.y + b.height);
+    let wide = b.width + 2.0 * FAR;
+    [
+        piece(b.x - FAR, b.y - FAR, wide, FAR),
+        piece(b.x - FAR, bottom, wide, FAR),
+        piece(b.x - FAR, b.y, FAR, b.height),
+        piece(right, b.y, FAR, b.height),
+    ]
+}
+
 /// Draws a box's shadow, background and border.
 pub(crate) fn paint_box(
     window: &mut gpui::Window,
@@ -32,19 +58,26 @@ pub(crate) fn paint_box(
         return;
     }
     let b = convert::bounds(bounds);
-    let corners = convert::corners(border.radius);
+    let corners = convert::corners(border.radius, bounds.size());
     if shadow.color.a > 0.0 {
-        window.paint_drop_shadows(
-            b,
-            corners,
-            &[gpui::BoxShadow {
-                color: convert::hsla(shadow.color),
-                offset: gpui::point(gpui::px(shadow.offset.x), gpui::px(shadow.offset.y)),
-                blur_radius: gpui::px(shadow.blur_radius * REACH),
-                spread_radius: gpui::px(0.0),
-                inset: false,
-            }],
-        );
+        let drop = [gpui::BoxShadow {
+            color: convert::hsla(shadow.color),
+            offset: gpui::point(gpui::px(shadow.offset.x), gpui::px(shadow.offset.y)),
+            blur_radius: gpui::px(shadow.blur_radius * REACH),
+            spread_radius: gpui::px(0.0),
+            inset: false,
+        }];
+        if background.is_some_and(is_opaque) {
+            window.paint_drop_shadows(b, corners, &drop);
+        } else {
+            // GPUI's goes on under the box, where it would show through.
+            for side in around(bounds) {
+                let mask = gpui::ContentMask {
+                    bounds: convert::bounds(side),
+                };
+                window.with_content_mask(Some(mask), |w| w.paint_drop_shadows(b, corners, &drop));
+            }
+        }
     }
     let bordered = border.width > 0.0 && border.color.a > 0.0;
     // Whole pixels, rounded up from a half: GPUI rounds down.

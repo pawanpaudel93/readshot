@@ -104,6 +104,8 @@ impl<M: Clone + 'static> Widget<M> for MouseArea<'_, M> {
                     sender.send(m.clone(), app);
                 }
             });
+            // Scrolling and layout move things under a pointer at rest.
+            moved(cx.ui.over(&hitbox, cx.window), cx.app);
             // The capture phase, so a widget that uses the move can't
             // hide it from this one.
             let on_leave = Rc::clone(&moved);

@@ -9,7 +9,7 @@
 //!    (this module).
 //! 3. The MCP server — wraps the same coordinator.
 //!
-//! The CLI deliberately bypasses the GUI GUI: it constructs the
+//! The CLI deliberately bypasses the GUI: it constructs the
 //! coordinator directly, runs one operation, prints the result to
 //! stdout, and exits. That makes Readshot scriptable from shell,
 //! AI agents, and CI.

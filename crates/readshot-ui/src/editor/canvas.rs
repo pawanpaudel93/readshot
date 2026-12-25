@@ -2263,7 +2263,7 @@ pub fn magnifier_for_drag(
 /// Rectangle / Ellipse snap to a perfect square (the longer axis wins);
 /// Line / Arrow snap the direction to the nearest 45° increment while
 /// keeping the drawn length. All other tools pass through unchanged. readshot-gpui
-/// 0.14 doesn't deliver keyboard events to canvas widgets, so `shift` is
+/// doesn't deliver keyboard events to canvas widgets, so `shift` is
 /// threaded in from the runtime's global modifier watcher.
 fn constrain_drag(
     tool: ToolState,

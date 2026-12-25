@@ -301,11 +301,15 @@ impl<T: ToString + Clone + PartialEq + 'static, M: 'static> Overlay for Menu<T, 
         let (ui, rows, options) = (Rc::clone(cx.ui), self.rows.clone(), self.options.clone());
         let (on_pick, sender, open) =
             (self.on_pick.clone(), self.sender.clone(), self.open.clone());
-        // Any press closes the menu; one on a row picks it. The capture
+        // A press closes the menu; one on a row picks it. The capture
         // phase, so the press reaches nothing else.
         cx.window
-            .on_mouse_event(move |_: &MouseDownEvent, phase, window, app| {
+            .on_mouse_event(move |e: &MouseDownEvent, phase, window, app| {
                 if !phase.capture() {
+                    return;
+                }
+                if e.button != MouseButton::Left {
+                    capture(&ui, app);
                     return;
                 }
                 *open.borrow_mut() = false;

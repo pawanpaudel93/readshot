@@ -151,7 +151,7 @@ impl Windows {
 }
 
 /// A Settings control the keyboard focus ring is on (WCAG 2.1.1: readshot-gpui
-/// 0.14 buttons, togglers, checkboxes and pick-lists can't take focus).
+/// buttons, togglers, checkboxes and pick-lists can't take focus).
 /// Tab / ⇧Tab walk the current pane's controls, Space / ↵ press, ← / →
 /// change a picker; see `settings_focus_items`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -803,7 +803,7 @@ pub enum SettingsMsg {
     /// User picked a page in the Settings sidebar (click or ⌘1–⌘7).
     PaneSelected(SettingsPane),
     /// Keyboard event observed while the settings window is open. readshot-gpui
-    /// 0.14 buttons / togglers / pick-lists can't take focus, so the
+    /// buttons / togglers / pick-lists can't take focus, so the
     /// runtime taps keys globally and validates `window` against
     /// `App::settings_window_id` before acting. WCAG 2.1.1.
     KeyPressed {

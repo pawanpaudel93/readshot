@@ -749,22 +749,15 @@ impl Program<Message> for OverlayProgram {
         bounds: Rectangle,
         cursor: mouse::Cursor,
     ) -> Option<Action<Message>> {
-        // Modifier changes do not reliably reach canvas widgets in
-        // readshot-gpui, so the runtime tracks Shift globally and threads the current
-        // state into `self.shift_held`. Sync it into the program state
-        // on every event so the rest of the draw path (which reads
-        // state.shift_held) can stay unchanged. A direct
-        // `KeyPressed { modifiers, .. }` branch is kept below as a
-        // fallback for the rare case where readshot-gpui does deliver them.
-        if state.shift_held != self.shift_held {
-            state.shift_held = self.shift_held;
-            if state.active.is_some() {
-                return Some(Action::request_redraw());
-            }
-        }
+        // The runtime tracks Shift for every window and hands it over in
+        // `self.shift_held`. Take it on every event, and go on with that
+        // event: it may be the release that ends the drag. The branch
+        // below shows a change at once.
+        state.shift_held = self.shift_held;
         if let Event::Keyboard(
             keyboard::Event::KeyPressed { modifiers, .. }
-            | keyboard::Event::KeyReleased { modifiers, .. },
+            | keyboard::Event::KeyReleased { modifiers, .. }
+            | keyboard::Event::ModifiersChanged(modifiers),
         ) = event
         {
             let s = modifiers.shift();
@@ -1273,6 +1266,39 @@ mod tests {
         let bounds = rect(0.0, 0.0, 800.0, 600.0);
         let action = program.update(state, &event, bounds, mouse::Cursor::Unavailable)?;
         action.into_inner().0
+    }
+
+    /// Letting go of Shift and then of the button, without a move in
+    /// between, still ends the drag.
+    #[test]
+    fn a_drag_ends_right_after_shift_changed() {
+        let mut program = OverlayProgram {
+            display_id: "d".into(),
+            scale: 1.0,
+            auto_confirm_intent: None,
+            shift_held: true,
+        };
+        let mut state = OverlayState {
+            active: Some(Active::InitialDrag {
+                anchor: Point::new(10.0, 10.0),
+                current: Point::new(110.0, 60.0),
+            }),
+            shift_held: true,
+            ..Default::default()
+        };
+        let bounds = rect(0.0, 0.0, 800.0, 600.0);
+        let at = mouse::Cursor::Available(Point::new(110.0, 60.0));
+        let none = keyboard::Modifiers::empty();
+        let freed = Event::Keyboard(keyboard::Event::ModifiersChanged(none));
+        assert!(program.update(&mut state, &freed, bounds, at).is_some());
+        assert_eq!(state.current_rect(), Some(rect(10.0, 10.0, 100.0, 50.0)));
+
+        program.shift_held = false;
+        state.shift_held = true;
+        let released = Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
+        program.update(&mut state, &released, bounds, at);
+        assert!(state.active.is_none());
+        assert_eq!(state.selection, Some(rect(10.0, 10.0, 100.0, 50.0)));
     }
 
     /// In a one-shot CLI overlay, a keyboard selection confirmed with ⌘C

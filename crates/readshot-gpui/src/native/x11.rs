@@ -15,6 +15,11 @@ use super::Handle;
 use crate::geometry::{Point, Size};
 use crate::window::{Level, Position, Settings};
 
+/// GPUI's own number, on Wayland too.
+pub(crate) fn lines_per_notch() -> Point {
+    Point::new(3.0, 3.0)
+}
+
 pub(super) fn kind(_: &Settings) -> gpui::WindowKind {
     // A pop-up would bypass the window manager and never get the keyboard;
     // `opened` keeps a window on top instead.

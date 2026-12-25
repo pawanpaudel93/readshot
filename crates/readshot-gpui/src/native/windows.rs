@@ -8,14 +8,37 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetClientRect, GetWindowLongPtrW, GetWindowRect, PostMessageW, SetLayeredWindowAttributes,
-    SetWindowLongPtrW, SetWindowPos, ShowWindow, GWL_EXSTYLE, GWL_STYLE, HTCAPTION, HWND_TOPMOST,
-    LWA_ALPHA, SC_MOVE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    SW_HIDE, SW_SHOW, WM_SYSCOMMAND, WS_EX_LAYERED, WS_EX_TRANSPARENT, WS_POPUP, WS_VISIBLE,
+    SetWindowLongPtrW, SetWindowPos, ShowWindow, SystemParametersInfoW, GWL_EXSTYLE, GWL_STYLE,
+    HTCAPTION, HWND_TOPMOST, LWA_ALPHA, SC_MOVE, SPI_GETWHEELSCROLLCHARS, SPI_GETWHEELSCROLLLINES,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOW,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WM_SYSCOMMAND, WS_EX_LAYERED, WS_EX_TRANSPARENT, WS_POPUP,
+    WS_VISIBLE,
 };
 
 use super::Handle;
 use crate::geometry::{Point, Size};
 use crate::window::{Level, Position, Settings};
+
+/// The user's setting, which GPUI multiplies a notch by. "One screen at a
+/// time" is the largest number there is.
+pub(crate) fn lines_per_notch() -> Point {
+    let read = |what| {
+        let mut lines = 3u32;
+        // SAFETY: both settings are written as one u32, which `lines` is.
+        let read = unsafe {
+            SystemParametersInfoW(
+                what,
+                0,
+                Some((&raw mut lines).cast()),
+                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS::default(),
+            )
+        };
+        log("read the wheel setting", read);
+        // Zero turns the wheel off: no lines come, and none are divided.
+        lines.max(1) as f32
+    };
+    Point::new(read(SPI_GETWHEELSCROLLCHARS), read(SPI_GETWHEELSCROLLLINES))
+}
 
 pub(super) fn kind(_: &Settings) -> gpui::WindowKind {
     // GPUI's pop-ups are missing from Alt+Tab, the only way to a pin

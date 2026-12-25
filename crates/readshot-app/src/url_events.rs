@@ -1,7 +1,8 @@
 //! Runtime delivery queue for `readshot://` URL events.
 //!
-//! `main.rs` can hand a launch-time URL directly to the GUI runtime,
-//! but macOS delivers later URL opens to an AppKit AppleEvent handler.
+//! `main.rs` can hand a launch-time URL directly to the GUI runtime (on
+//! macOS from GPUI's `on_open_urls`), but macOS delivers later URL opens
+//! to an AppKit AppleEvent handler.
 //! That callback runs outside readshot-gpui's update function, so it only
 //! parses and queues the action. `runtime::subscription` polls this
 //! queue and feeds actions back through the normal message path.
@@ -148,7 +149,7 @@ mod platform {
 
         // SAFETY: NSAppleEventManager is a Foundation singleton. The
         // handler registration runs during readshot-gpui startup on the app
-        // thread, before URL events are delivered.
+        // thread. The URL that started the app has been delivered by then.
         let manager: *mut AnyObject = unsafe { msg_send![manager_class, sharedAppleEventManager] };
         // SAFETY: `manager` is null or the live singleton just returned;
         // `as_ref` maps null to `None`.
